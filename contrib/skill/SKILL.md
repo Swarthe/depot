@@ -6,7 +6,8 @@ description: Find, fetch, back up or clear the user's personal files with depot,
 Start with `depot status --json`; if it says "not connected", see "Connecting"
 below. `depot COMMAND --help` lists options. Work from names, sizes and dates;
 do not open personal files unless asked. If the shell does not find `depot`, use
-`~/.local/bin/depot`.
+`~/.local/bin/depot`. If `~/.config/depot/notes.md` exists, read it: it is the
+user's own advice.
 
 | Task | Command |
 |---|---|
@@ -17,6 +18,7 @@ do not open personal files unless asked. If the shell does not find `depot`, use
 | Fetch | `depot pull PATH` |
 | Old version | `depot pull PATH --at YYYY-MM-DD`, lands in `~/restored` |
 | Save everything | `depot backup` |
+| What is not backed up | `depot status --skipped`: items over 50 MB; the rules are in depot's `rules/exclude.txt` and `~/.config/depot/exclude.txt` |
 | Free space | `depot offload PATH`, never `rm` |
 | Match the other laptop | `depot pull --delete` |
 | Direct restic | `depot restic ARG...`, only if nothing above fits |
@@ -38,13 +40,15 @@ Ask the user which of these they have, then run it, first with `-n`:
 - only the address: `depot init --headless --repository ADDRESS`
 - no backup yet: the second one with `--new`, and an address where it should go
 
-Windows then ask the user for the storage key, if needed, and the passphrase.
-Say so before you run it. `depot disconnect` undoes it.
+Windows then ask the user for the storage key, if needed, the passphrase, and
+the login password if programs have to be installed. Say so before you run it.
+`depot disconnect` undoes it.
 
 ## Rules
 
 - Never ask for, read, print or pass on the passphrase, the login password or
-  `~/.config/depot/credentials`. `init --headless` asks for keys in windows.
+  `~/.config/depot/credentials`. `init --headless` asks for keys in windows. To
+  replace the storage key: `disconnect`, then `init` with the address.
 - `status`, `find`, `ls`, `backup` and plain `pull PATH` need no preview. Before
   `offload`, `pull --delete`, `master` or `disconnect`, run it with `-n` and
   tell the user what it would do.
@@ -75,7 +79,8 @@ Say so before you run it. `depot disconnect` undoes it.
   `~/.cache` and `~/.local`, so it does not work inside a command sandbox.
 - Run `backup`, `offload`, large `pull`s, `system apply` and `batch` in the
   background, without a time limit or polling. They can take hours. The first
-  three are safe to interrupt and repeat.
+  three are safe to interrupt and repeat. After a cut, look at the warnings of
+  `depot status` before you delete anything of depot's.
 - `find` and `ls` work offline and locked, from the last known state.
 - After `system diff`, go through "needs you" with the user: apply an item by
   name, or `depot system ignore ITEM` if it is specific to a laptop.

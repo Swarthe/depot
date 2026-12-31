@@ -7,7 +7,8 @@ import stat
 import time
 from pathlib import Path
 
-from depot.config import CONFIG, DATA, HOME, ROOT, DepotError
+from depot.config import (CONFIG, DATA, HOME, ROOT, DepotError, Options,
+                          lock, save)
 
 BASE = os.fspath(HOME)      # joining strings is far faster than Path
 KINDS = {stat.S_IFREG: "file", stat.S_IFDIR: "dir", stat.S_IFLNK: "symlink",
@@ -192,18 +193,52 @@ def _fresh(name):
 
 
 def move_aside(rel):
-    """Rename a path out of use, on the same file system."""
+    """Rename a path out of use, on the same file system, with a note of where
+    it belongs. For use under the lock 'clearing'."""
     path = HOME / rel
-    aside = _fresh("clearing") / path.name
+    if DATA.is_relative_to(path):
+        os.rename(path, _beside(path))
+        return _beside(path)
+    aside = _fresh("clearing") / "item"
+    save(aside.with_name("path"), os.fsencode(rel))
     try:
-        if DATA.is_relative_to(path):
-            raise OSError
-        aside.parent.mkdir(parents=True, exist_ok=True)
         os.rename(path, aside)
-    except OSError:     # another file system, or depot's folder is inside
-        aside = path.with_name(f".{path.name}.depot-clearing")
+    except OSError:     # another file system
+        aside = _beside(path)
         os.rename(path, aside)
     return aside
+
+
+def _beside(path):
+    return path.with_name(f".{path.name}.depot-clearing")
+
+
+def _held():
+    """Each holder in 'clearing', the path it is for, and where that is."""
+    for note in sorted((DATA / "clearing").glob("*/path")):
+        rel = os.fsdecode(note.read_bytes())
+        places = (note.with_name("item"), _beside(HOME / rel))
+        yield note.parent, rel, next(filter(os.path.lexists, places), None)
+
+
+def interrupted():
+    """What an offload that was cut short has left aside."""
+    return [(rel, aside) for _, rel, aside in _held() if aside]
+
+
+def put_back(rel):
+    """Undo an interrupted offload of this path."""
+    if os.path.lexists(HOME / rel) or rel not in dict(interrupted()):
+        return
+    if Options.dry_run:
+        raise DepotError(f"an interrupted offload has set ~/{rel} aside; "
+                         "without -n, it is put back first")
+    with lock("clearing", "another offload"):
+        if aside := dict(interrupted()).get(rel):
+            (HOME / rel).parent.mkdir(parents=True, exist_ok=True)
+            move_back(rel, aside)
+            print(f"put back ~/{rel}, which an interrupted offload had set "
+                  "aside")
 
 
 def move_back(rel, aside):
@@ -211,20 +246,25 @@ def move_back(rel, aside):
         raise DepotError(f"~/{rel} was created again meanwhile; the original "
                          f"is safe in {aside}")
     os.rename(aside, HOME / rel)
-    _drop_holder(aside)
+    _drop_holders()
 
 
 def remove(aside):
     if aside.is_dir() and not aside.is_symlink():
+        for top, _, _ in os.walk(aside):    # some folders are read-only
+            mode = os.lstat(top).st_mode
+            if mode & 0o700 != 0o700:
+                os.chmod(top, mode & 0o7777 | 0o700)
         shutil.rmtree(aside)
     else:
         aside.unlink()
-    _drop_holder(aside)
+    _drop_holders()
 
 
-def _drop_holder(aside):
-    if aside.parent.parent == DATA / "clearing":
-        aside.parent.rmdir()
+def _drop_holders():
+    for holder, _, aside in list(_held()):
+        if not aside:
+            shutil.rmtree(holder)
 
 
 def trash(rels):
@@ -240,5 +280,5 @@ def trash(rels):
 def leftovers():
     """depot's own folders that take space until the user empties them."""
     return {str(DATA / n): tree_size(DATA / n)
-            for n in ("trash", "clearing", "incoming", "replaced")
+            for n in ("trash", "incoming", "replaced")
             if (DATA / n).exists() and any((DATA / n).iterdir())}

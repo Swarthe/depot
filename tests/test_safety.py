@@ -68,6 +68,40 @@ exit $code
         b("pull", "video/project/raw.mov")
         self.assertNotIn("note:", b("offload", "video/project", "-n"))
 
+    def test_cut_while_clearing(self):
+        """Killed after the folder was moved, before it was checked."""
+        late = self.a.home / "video/project/late.txt"
+        self.during("--add offload", f"echo late > '{late}'")
+        code = ("import os, sys\nfrom depot import cli, local\n"
+                "real = local.move_aside\n"
+                "local.move_aside = lambda rel: (real(rel), os._exit(9))\n"
+                "cli.main(sys.argv[1:])")
+        args = ("offload", "video/project", "--yes")
+        out = subprocess.run([sys.executable, "-c", code, *args],
+                             env=self.a.env, cwd=self.a.home)
+        self.assertEqual(out.returncode, 9)
+        self.assertFalse(late.exists())
+        self.a.program("restic", f'exec {REAL} "$@"\n')
+        self.assertIn("no backup", self.a("status"))
+        self.assertIn("put back", self.a(*args, "-n", code=1))
+        self.assertIn("put back", self.a(*args))
+        self.assertIn("warnings:          none", self.a("status"))
+        self.a("pull", "video/project")
+        self.assertEqual(late.read_text(), "late\n")
+
+    def test_read_only_folder(self):
+        self.a.write("go/mod/x")
+        (self.a.home / "go/mod").chmod(0o555)
+        self.a("offload", "go", "--yes")
+        self.assertFalse(self.a.has("go"))
+        self.assertIn("warnings:          none", self.a("status"))
+
+    def test_folder_known_only_from_an_offload(self):
+        self.a("offload", "video/project", "--yes")
+        shutil.rmtree(self.a.home / "video")
+        self.backup()
+        self.assertIn("video/", self.a("ls"))
+
     def test_partly_fetched_is_still_listed(self):
         self.a("offload", "video/project", "--yes")
         self.a("pull", "video/project/cut")
@@ -359,6 +393,8 @@ class Approval(Case):
         self.backup()
         for args in (["tidy"], ["restic", "forget", "latest"],
                      ["restic", "--", "--verbose", "prune"],
+                     ["restic", "cat", "masterkey"],
+                     ["restic", "dump", "-qt", "x", "latest", "/a"],
                      ["system", "save", "--root", "--yes"],
                      ["batch", "--yes", "tidy"]):
             self.assertIn("--headless", self.a(*args, code=4), args)
@@ -366,6 +402,8 @@ class Approval(Case):
         self.a.program("unix_chkpwd", "exit 7\n")
         self.assertIn("not approved", self.a.approved("tidy", code=4))
         self.assertEqual(len(self.windows()), 3)
+        self.assertIn("not approved", self.a(
+            "restic", "forget", "latest", "--headless", code=4))
 
     def test_batch_asks_once(self):
         self.backup()

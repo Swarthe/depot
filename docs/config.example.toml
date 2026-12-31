@@ -13,7 +13,11 @@ repository = ""
 # Upload limit in KiB/s, 0 for none.
 limit_upload = 0
 unlock_hours = 4
-remind_days = 3
+# Without a backup for this many days, a desktop notification says so, and again
+# after as many days. 0 for never.
+remind_days = 7
+# Name in the icon theme, or a path.
+remind_icon = "folder-backup"
 
 # First upload: these folders go before the full backup.
 seed = []

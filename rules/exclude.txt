@@ -3,7 +3,11 @@
 # To skip one folder without a rule, put an empty .nobackup file in it. Own rules
 # go in ~/.config/depot/exclude.txt.
 
-# depot's own local data
+# depot itself, installed on each laptop, and its local data
+$HOME/.local/lib/depot
+$HOME/.local/bin/depot
+$HOME/.claude/skills/depot
+$HOME/.codex/skills/depot
 $HOME/.local/state/depot
 $HOME/.local/share/depot/trash
 $HOME/.local/share/depot/clearing

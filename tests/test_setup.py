@@ -2,9 +2,11 @@
 
 import os
 import shutil
+import subprocess
+import time
 import unittest
 
-from tests.common import Case, Laptop
+from tests.common import ROOT, Case, Laptop
 
 # Keeps the test away from the user's own keyring.
 KEYCTL = """key={0}
@@ -126,6 +128,107 @@ esac
         c("master", "--headless", "--yes")
         self.assertIn("not recorded",
                       c("backup", "--headless", "--yes"))
+
+
+    def test_settings_of_another_laptop(self):
+        c, kit = self.fresh("c"), self.base / "kit"
+        shutil.copytree(self.a.home / ".config/depot", kit)
+        self.types("test passphrase, not real")
+        args = ("init", "--headless", "--from", str(kit))
+        c(*args)
+        path = c.home / ".config/depot/config.toml"
+        self.assertNotIn("machine", path.read_text())
+        path.write_text(path.read_text() + 'machine = "mine"\n')
+        self.assertIn("config.toml.old", c(*args))
+        self.assertIn('machine = "mine"', path.read_text())
+        path.write_text("repository = \n")
+        self.assertIn("not valid", c("status", code=1))
+
+    def test_dry_run_asks_for_nothing(self):
+        c = self.fresh("c")
+        out = c("init", "-n", "--repository", "s3:https://example.org/b/x")
+        self.assertIn("would ask for the storage key", out)
+
+    def test_keyring_not_allowed(self):
+        c = self.fresh("c")
+        c.program("keyctl", "echo Operation not permitted >&2; exit 1\n")
+        self.types("test passphrase, not real")
+        self.assertIn("connected", c("init", "--headless", "--repository",
+                                     str(self.repo)))
+        c("pull", "--headless", "document")
+
+    def test_backup_inside_home(self):
+        c = self.fresh("c")
+        repo = c.home / "bk"
+        out = c("init", "--headless", "--new", "--repository", str(repo))
+        self.assertIn("inside your home", out)
+        c.write("document/a")
+        c("backup")
+        self.assertFalse([p for p in c.remote() if p.startswith("bk/")])
+
+
+class Install(Case):
+    def install(self, folder, *args, code=0):
+        out = subprocess.run(["sh", folder / "install.sh", *args],
+                             env=self.a.env, capture_output=True, text=True)
+        self.assertEqual(out.returncode, code, out.stderr)
+
+    def test_the_clone_can_go(self):
+        self.a.program("systemctl", "")
+        (self.a.home / ".claude").mkdir()
+        clone, app = self.base / "clone", self.a.home / ".local/lib/depot"
+        shutil.copytree(ROOT.parent, clone, ignore=shutil.ignore_patterns(
+            ".*", "__pycache__", "tests"))
+        command = self.a.home / ".local/bin/depot"
+
+        def guide():
+            return subprocess.check_output([command, "guide"],
+                                           env=self.a.env, text=True)
+        self.a.write(".local/lib/depot/other")
+        self.install(clone, code=1)
+        self.assertTrue((app / "other").exists())
+        shutil.rmtree(app)
+        self.install(clone)
+        (app / "src/depot/gone.py").touch()
+        self.install(clone)                     # an update
+        self.assertFalse((app / "src/depot/gone.py").exists())
+        self.install(clone, "--link")
+        self.assertEqual(command.resolve(), (clone / "bin/depot").resolve())
+        self.install(clone)
+        shutil.rmtree(clone)
+        self.assertIn("depot status", guide())
+        self.assertTrue(self.a.has(".claude/skills/depot/SKILL.md"))
+        self.backup()
+        self.assertFalse([p for p in self.a.remote()
+                          if p.startswith((".local/lib/depot",
+                                           ".local/bin/depot",
+                                           ".claude/skills/depot"))])
+
+    def test_reminder(self):
+        log, mark = self.base / "log", ".local/state/depot/reminded"
+
+        def shown():
+            self.a("remind")
+            return len(log.read_text().splitlines()) if log.exists() else 0
+        self.a.program("notify-send", "exit 1")
+        self.a("remind")
+        self.assertFalse(self.a.has(mark))      # not shown, tries again
+        self.a.program("notify-send", f"echo $* >> {log}")
+        self.assertEqual(shown(), 1)
+        self.assertIn("No backup yet", log.read_text())
+        self.assertIn("-u critical", log.read_text())
+        self.assertEqual(shown(), 1)            # not again on the next day
+        week = time.time() - 7 * 86400
+        os.utime(self.a.home / mark, (week, week))
+        self.assertEqual(shown(), 2)
+        os.utime(self.a.home / mark, (week, week))
+        config = self.a.home / ".config/depot/config.toml"
+        text = config.read_text()
+        config.write_text(text + "remind_days = 0\n")
+        self.assertEqual(shown(), 2)
+        config.write_text(text)
+        self.backup()
+        self.assertEqual(shown(), 2)
 
 
 if __name__ == "__main__":

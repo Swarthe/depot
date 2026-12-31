@@ -96,6 +96,7 @@ def report_growth(before, after):
 
 def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
             force=False):
+    local.put_back(rel)
     local.removable(rel, force)
     note_absent(restic, rel)
     if Options.dry_run:
@@ -134,16 +135,17 @@ def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
     ui.confirm(CLEAR.format(rel), yes)
     restic.retag(snap, "--remove", "pending", "--add", "offload")
     # Out of reach first, so that nothing can be added while it is checked.
-    aside = local.move_aside(rel)
-    if local.compare(rel, entries, aside) != (absent, []):
-        local.move_back(rel, aside)
-        for s in restic.snapshots("offload"):
-            if s.key == snap.key:
-                restic.retag(s, "--remove", "offload", "--add", "pending")
-        raise DepotError("files changed at the last moment; nothing was "
-                         "deleted, run it again")
-    local.remove(aside)
-    index.refresh(restic)
+    with config.lock("clearing", "another offload"):
+        aside = local.move_aside(rel)
+        if local.compare(rel, entries, aside) != (absent, []):
+            local.move_back(rel, aside)
+            for s in restic.snapshots("offload"):
+                if s.key == snap.key:
+                    restic.retag(s, "--remove", "offload", "--add", "pending")
+            raise DepotError("files changed at the last moment; nothing was "
+                             "deleted, run it again")
+        index.refresh(restic)
+        local.remove(aside)
     print(f"cleared ~/{rel}; get it back with: depot pull '{HOME / rel}'")
 
 

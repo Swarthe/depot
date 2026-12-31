@@ -19,14 +19,18 @@ but cannot be opened without it.
 
 ## Renewing the daily key
 
-Keys last a year at most. `depot status` and the reminder warn 30 days ahead.
-Extend the key, using the first value in `credentials`:
+For the user, since agents must not read `credentials`. Keys last a year at
+most. `depot status` and the reminder warn 30 days ahead. Extend the key, using
+the first value in `credentials`:
 
     scw iam api-key update ACCESS_KEY expires-at=2028-12-01T00:00:00Z
 
 Then set `key_expires` in `config.toml`. An expired key loses no data: create a
-new one for the IAM application `depot-laptop` in the Scaleway console, and
-update `credentials` and KeePass.
+new one for the IAM application `depot-laptop` in the Scaleway console, save it
+in KeePass, and connect again. This asks for the new key and keeps the settings:
+
+    depot disconnect
+    depot init
 
 ## Locked repository
 
@@ -79,7 +83,8 @@ Afterwards delete `credentials`, also from the download folder. Never run
 `depot init` says what does not work on the system it runs on, and depot skips
 or refuses that. Only Arch Linux is tested. Everywhere it needs Python 3.11 and
 restic 0.17. On a phone or a borrowed computer use only `find`, `ls` and
-`pull`, and `depot disconnect` afterwards.
+`pull`. Afterwards run `depot disconnect` and delete what it leaves: the files
+you fetched, `~/.config/depot`, `~/.local/share/depot` and `~/.local/lib/depot`.
 
 ## Someone or something wiped the backup
 
@@ -100,7 +105,8 @@ depot, then copy the repository as it was before the damage:
 
 1. In the Scaleway console, delete the API keys of `depot-laptop` and the
    laptop's `scw` key.
-2. Create a new key for `depot-laptop`.
+2. Create a new key for `depot-laptop` and put it into `credentials` in KeePass,
+   since the saved one no longer works.
 3. Follow `new-laptop.md`.
 4. Revoke the GitHub login, SSH keys and API keys that were on it.
 5. If it may have been unlocked, run `depot restic key passwd` as well.

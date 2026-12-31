@@ -13,7 +13,13 @@ such as on a console, they run that command themselves.
     depot unlock --hours 24
     depot system save --root
     depot backup
-    depot status
+    depot status --skipped
+
+The last command lists large items that are not in the backup. Go through them,
+and through these, which the rules leave out whatever their size: messages of
+Signal and Telegram, container volumes, and folders with a `.nobackup` file.
+Signing in again does not bring back Signal's history: move it with Signal's own
+transfer or backup. Copy anything else you need to a disk.
 
 Then stop working on it. Whatever changes there later is not in the backup, and
 `pull --delete` on the new laptop would treat it as outdated.
@@ -29,8 +35,8 @@ from the old one, since system records are stored by hostname.
 
 ## 2. Connect
 
-    git clone https://github.com/Swarthe/depot ~/code/python/depot
-    ~/code/python/depot/install.sh
+    git clone https://github.com/Swarthe/depot /tmp/depot
+    /tmp/depot/install.sh
     export PATH=~/.local/bin:$PATH      # fish: fish_add_path ~/.local/bin
 
 Save `config.toml` and `credentials` from the password manager into a folder,
@@ -38,7 +44,6 @@ such as `~/kit`:
 
     depot init --from ~/kit
     rm -r ~/kit
-    depot unlock --hours 24
 
 `init` installs restic, checks the address, asks for the passphrase and takes
 over your own rules from the backup. Without `--from` it asks for the address
@@ -128,8 +133,6 @@ save is kept aside. Steam Cloud already restores many of them.
 
 ## 6. Finish
 
-- With another user name than before, or if `depot` is not found, run
-  `~/code/python/depot/install.sh` again.
 - Sign in again where the backup leaves out the login, such as the browser,
   chat programs and AI agents.
 - `chmod 700 ~/.ssh ~/.config/gnupg`, then test `ssh` and a signed commit.
@@ -137,6 +140,7 @@ save is kept aside. Steam Cloud already restores many of them.
 
 ## 7. Old laptop
 
-Wipe nothing before step 6 works. Then replace the API keys and logins that both
-laptops share, and erase the old disk. If it was never encrypted, reinstall it
-with LUKS and overwrite it.
+Wipe nothing before step 6 works and you have dealt with everything that step 0
+says is not in the backup; run `depot status --skipped` there once more. Then
+replace the API keys and logins that both laptops share, and erase the old disk.
+If it was never encrypted, reinstall it with LUKS and overwrite it.

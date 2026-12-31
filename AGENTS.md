@@ -8,9 +8,9 @@ personal rules in `~/.config/depot`, never here.
 
 The rest of this file is for changing depot itself. To set it up or use it:
 
-1. If `~/.local/bin/depot` does not exist, clone this repository to a folder
-   that will stay, such as `~/code/python/depot`, since the command is a link
-   into it, and run its `install.sh`.
+1. If `~/.local/bin/depot` does not exist, clone this repository to a temporary
+   folder and run its `install.sh`, which copies what is needed. The same
+   updates depot.
 2. Run `~/.local/bin/depot guide` and follow it. It covers connecting, daily
    use and what needs the user; `depot guide new-laptop` covers moving.
 
@@ -37,11 +37,14 @@ phone backup over adb into a repository of its own.
   for programs elsewhere.
 - `rules/exclude.txt`: what the backup skips. `rules/system.txt`: which system
   files are common, laptop-specific or risky. Files of the same name in
-  `~/.config/depot` add to them. `notes.md` there is printed by `depot guide`.
+  `~/.config/depot` add to them. `notes.md` there is the user's advice for
+  agents, also printed by `depot guide TOPIC`.
 - `contrib/s3/`: templates for a bucket policy and version expiry
 - `docs/new-laptop.md`, `docs/recovery.md`, `docs/config.example.toml`
-- `install.sh`, `contrib/systemd/` (reminder), `contrib/skill/SKILL.md`
-  (agent instructions, also printed by `depot guide`; keep them short)
+- `install.sh`: copies to `~/.local/lib/depot`, so changes here reach the
+  `depot` command only when it is run again, or always after `--link`
+- `contrib/systemd/` (reminder), `contrib/skill/SKILL.md` (agent instructions,
+  also printed by `depot guide`; keep them short)
 - `tests/run.sh`: end-to-end tests; needs `restic` in PATH
 
 ## Design
@@ -53,7 +56,8 @@ phone backup over adb into a repository of its own.
   (`base` in the local state) or made it (`laptop=` tag). `pull --delete` or
   `master` sets `base`.
 - `offload` moves the folder aside, compares it with a fresh listing of the
-  snapshot (type, size, modification time), and only then deletes it.
+  snapshot (type, size, modification time), and only then deletes it. After a
+  cut, repeating it puts the folder back first.
 - `pull` completes and checks everything in `incoming/` before it changes home,
   and moves local files that it replaces to trash. Never restore into home
   directly: a killed restic leaves files of full size with wrong content.

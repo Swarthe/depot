@@ -3,6 +3,8 @@
 import os
 import platform
 import shutil
+import subprocess
+from functools import cache
 from pathlib import Path
 
 PACMAN = Path("/var/lib/pacman/local")
@@ -27,9 +29,12 @@ def name():
         return platform.system()
 
 
+@cache
 def keyring():
-    """Whether the kernel can hold the passphrase for a few hours."""
-    return bool(shutil.which("keyctl"))
+    """Whether the kernel can hold the passphrase for a few hours. Some
+    containers have the program, but are not allowed to use it."""
+    return bool(shutil.which("keyctl")) and not subprocess.run(
+        ["keyctl", "describe", "@u"], capture_output=True).returncode
 
 
 def password_check():
@@ -41,7 +46,8 @@ def password_check():
 def missing():
     """Packages to install before depot is of any use, or of full use."""
     found = [] if shutil.which("restic") else ["restic"]
-    if platform.system() == "Linux" and not termux() and not keyring():
+    if platform.system() == "Linux" and not termux() and not (
+            shutil.which("keyctl")):
         found.append("keyutils")
     return found
 
@@ -74,5 +80,5 @@ def limits():
                      "release, offload --drop-skipped and changes through "
                      "'depot restic'")
     if not shutil.which("systemctl"):
-        found.append("no daily reminder about overdue backups")
+        found.append("no reminder about overdue backups")
     return found

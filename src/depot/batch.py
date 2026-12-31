@@ -53,5 +53,6 @@ def _call(args):
     try:
         return args.func(args) or 0
     except DepotError as e:
+        sys.stdout.flush()
         print(f"depot: {e}", file=sys.stderr)
         return e.code

@@ -6,12 +6,11 @@ import re
 import shlex
 import shutil
 import sys
-import tomllib
 from pathlib import Path
 
 from depot import config, consent, host, index, session, ui
 from depot.config import CACHE, CONFIG, HOME, ROOT, STATE, DepotError
-from depot.restic import HOST, Restic
+from depot.restic import HOST, Restic, own_folder
 
 NO_BACKUP, WRONG = 10, 12       # exit codes of restic
 OLDEST = (0, 17)
@@ -26,7 +25,9 @@ def init(args):
     if not prepare(args.yes, args.no_install):
         return
     text, keys = settings(args)
-    cfg = config.DEFAULTS | tomllib.loads(text)
+    if keys is None:
+        return
+    cfg = config.parse(text, "config.toml")
     address = cfg["repository"]
     exists = probe(cfg, keys)
     print(f"{'found a' if exists else 'no'} backup at {address}")
@@ -44,6 +45,7 @@ def init(args):
     restic = connect(cfg, keys) if exists else create(cfg, keys)
     CONFIG.mkdir(parents=True, exist_ok=True)
     CONFIG.chmod(0o700)
+    keep_old(text)
     fresh = not (CONFIG / "config.toml").exists() and not args.source
     if exists:
         text = adopt(restic, text, fresh)
@@ -60,6 +62,13 @@ def init(args):
         print("created. Save the passphrase, credentials and config.toml from "
               f"{CONFIG} in your password manager now: without the passphrase "
               "the backup is unreadable.\nnext: depot backup")
+
+
+def keep_old(text):
+    path = CONFIG / "config.toml"
+    if path.exists() and (old := path.read_text()) != text:
+        write("config.toml.old", old)
+        print(f"the previous settings are in {path}.old")
 
 
 def write(name, text):
@@ -110,7 +119,9 @@ def settings(args):
         raise DepotError(f"there is no config.toml in {folder}")
     text = (path if path.exists()
             else ROOT / "docs/config.example.toml").read_text()
-    known = tomllib.loads(text).get("repository", "")
+    known = config.parse(text, path)["repository"]
+    if args.source:     # saved on another laptop, perhaps
+        text = with_machine(text, config.settings()["machine"])
     current = config.repository()
     address = args.repository or known
     if not address:
@@ -129,6 +140,9 @@ def settings(args):
                          "disconnect' first")
     keys = config.credentials(folder)
     if address.startswith("s3:") and "AWS_ACCESS_KEY_ID" not in keys:
+        if ui.dry("would ask for the storage key and look for a backup at "
+                  + address):
+            return text, None
         keys = ask_keys(address, args.key_id)
     return with_address(text, address), keys
 
@@ -137,6 +151,14 @@ def with_address(text, address):
     line = f"repository = {json.dumps(address, ensure_ascii=False)}"
     text, count = re.subn(r"(?m)^repository\s*=.*$", lambda m: line, text)
     return text if count else f"{line}\n{text}"
+
+
+def with_machine(text, name):
+    """Settings under this laptop's own name, set only if unlike the host."""
+    text = re.sub(r"(?m)^machine\s*=.*\n?", "", text)
+    if name == config.DEFAULTS["machine"]:
+        return text
+    return f"machine = {json.dumps(name, ensure_ascii=False)}\n{text}"
 
 
 def region(address):
@@ -178,6 +200,9 @@ def connect(cfg, keys):
 
 
 def create(cfg, keys):
+    if own_folder(cfg["repository"]):
+        print("warning: this is inside your home folder, so it is lost along "
+              "with the files; it is left out of the backup itself")
     word = ui.secret("New backup passphrase")
     if len(word) < 16:
         print("warning: this passphrase protects everything, and one under "
@@ -208,8 +233,8 @@ def adopt(restic, text, fresh):
     if old is None:
         return text
     print("took over the settings from the backup, except the laptop's name")
-    old = re.sub(r"(?m)^machine\s*=.*\n?", "", old)
-    return with_address(old, tomllib.loads(text)["repository"])
+    return with_address(with_machine(old, config.DEFAULTS["machine"]),
+                        config.parse(text, "config.toml")["repository"])
 
 
 def disconnect(yes):

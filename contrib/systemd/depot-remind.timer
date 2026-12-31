@@ -1,9 +1,10 @@
 [Unit]
-Description=Check daily for overdue depot backups
+Description=Look for overdue depot backups; remind_days sets how often to notify
 
 [Timer]
+# After login, once the desktop can show it, and daily if it stays on.
+OnStartupSec=2min
 OnCalendar=daily
-Persistent=true
 
 [Install]
 WantedBy=timers.target

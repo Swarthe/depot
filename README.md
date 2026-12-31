@@ -44,9 +44,14 @@ its instructions in `AGENTS.md`. By hand:
 
 ```sh
 git clone https://github.com/Swarthe/depot
-depot/install.sh        # links into ~/.local/bin, adds a daily reminder
+depot/install.sh        # copies depot to ~/.local/lib, adds a reminder
 depot init
 ```
+
+The clone can be deleted afterwards. To update, pull or clone again and repeat
+`install.sh`. `install.sh --link` runs depot from the clone instead, for working
+on depot itself. The reminder is a desktop notification after a week without a
+backup, and weekly from then on; `remind_days` in the settings changes that.
 
 It needs Python 3.11 or newer. `depot init` installs restic, asks for the
 address and the storage key, finds out whether a backup exists there, and

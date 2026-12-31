@@ -9,6 +9,7 @@ import sys
 from dataclasses import dataclass
 from datetime import date, datetime
 from functools import cached_property
+from pathlib import Path
 from urllib.parse import quote, unquote
 
 from depot import config, session
@@ -28,6 +29,13 @@ def rule_args():
     return [x for f in files if f.exists()
             for x in ("--exclude-file", str(f))] + [
         "--exclude-caches", "--exclude-if-present", ".nobackup"]
+
+
+def own_folder(address):
+    """The repository, if it is a folder inside home."""
+    if ":" in address or not Path(address).is_relative_to(HOME):
+        return None
+    return Path(address)
 
 
 @dataclass
@@ -154,10 +162,15 @@ class Restic:
         args = ["backup", "--host", HOST, "--tag", ",".join(tags)]
         if Options.dry_run:
             args.append("--dry-run")
-        out = self.run(*args, *(rule_args() if rules else []),
+        out = self.run(*args, *(self.rules() if rules else []),
                        f"./{rel}" if rel else ".", show=True, ok=(0, 3))
         snap = None if Options.dry_run else self.snapshots(tags[0])[-1]
         return snap, out.returncode == 0
+
+    def rules(self):
+        folder = own_folder(self.cfg["repository"])
+        return rule_args() + (
+            ["--exclude", escape(str(folder).lstrip("/"))] if folder else [])
 
     def would_include(self, rel, like=None):
         """Local paths under rel that the exclusion rules let through.
@@ -168,7 +181,7 @@ class Restic:
         known = (["--parent", like.id, "--ignore-inode", "--ignore-ctime"]
                  if like else [])
         lines = self.json_lines("backup", "--dry-run", "-vv", "--host", HOST,
-                                *known, *rule_args(),
+                                *known, *self.rules(),
                                 f"./{rel}" if rel else ".",
                                 ok=(0, 3))
         return {x["item"].strip("/") for x in lines

@@ -5,7 +5,6 @@ moved into place. A cut leaves home as it was, and a repeat continues. Local
 files that make room go to trash.
 """
 
-import fcntl
 import os
 import re
 import shutil
@@ -170,13 +169,7 @@ def pull_dated(restic, rel, day, target):
 
 def deliver(restic, chosen, base, aside=()):
     """Download chosen {path: (snapshot, entry)}, then move it below base."""
-    config.STATE.mkdir(parents=True, exist_ok=True)
-    with open(config.STATE / "incoming.lock", "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print("waiting for another pull to finish", flush=True)
-            fcntl.flock(lock, fcntl.LOCK_EX)
+    with config.lock("incoming", "another pull"):
         _deliver(restic, chosen, base, aside)
 
 

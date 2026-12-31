@@ -1,10 +1,12 @@
 """Paths, settings and local state."""
 
+import fcntl
 import hashlib
 import json
 import os
 import platform
 import tomllib
+from contextlib import contextmanager
 from pathlib import Path
 
 HOME = Path.home()
@@ -26,7 +28,8 @@ DEFAULTS = {
     "machine": platform.node(),
     "limit_upload": 0,
     "unlock_hours": 4,
-    "remind_days": 3,
+    "remind_days": 7,
+    "remind_icon": "folder-backup",
     "seed": [],
     "extra": [],
     "models": [".local/share/llama.cpp"],
@@ -59,10 +62,20 @@ class NeedsConfirmation(DepotError):
     code = 5
 
 
-def load():
+def parse(text, path):
+    try:
+        return DEFAULTS | tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise DepotError(f"{path} is not valid: {e}") from None
+
+
+def settings():
     path = CONFIG / "config.toml"
-    cfg = DEFAULTS | (tomllib.loads(path.read_text()) if path.exists()
-                      else {})
+    return parse(path.read_text() if path.exists() else "", path)
+
+
+def load():
+    cfg = settings()
     if not cfg["repository"]:
         raise DepotError("not connected to a backup: run 'depot init'")
     return cfg
@@ -70,10 +83,20 @@ def load():
 
 def repository():
     """The address of the backup, or None if not connected."""
-    try:
-        return load()["repository"]
-    except DepotError:
-        return None
+    return settings()["repository"] or None
+
+
+@contextmanager
+def lock(name, wait):
+    """One depot at a time; says what it waits for."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / f"{name}.lock", "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"waiting for {wait} to finish", flush=True)
+            fcntl.flock(f, fcntl.LOCK_EX)
+        yield
 
 
 def credentials(folder=CONFIG):

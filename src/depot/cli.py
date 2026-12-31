@@ -1,5 +1,7 @@
 import argparse
 import json
+import os
+import re
 import shlex
 import subprocess
 import sys
@@ -132,8 +134,13 @@ def cmd_ls(args):
         if path.startswith(prefix) and path != rel:
             top = prefix + path[len(prefix):].partition("/")[0]
             sizes[top] = sizes.get(top, 0) + (e.size if e.type != "dir" else 0)
-    found = [known[p]._replace(size=sizes[p])
-             for p in sorted(sizes) if p in known]
+    # A folder that only an offload knows has no entry of its own.
+    found = [known[p]._replace(size=sizes[p]) if p in known else index.Entry(
+                 p, "dir", sizes[p], max(e.mtime for q, e in known.items()
+                                         if q.startswith(p + "/")), 0o700)
+             for p in sorted(sizes)]
+    if rel in known and known[rel].type != "dir":
+        found = [known[rel]]
     if not found:
         raise DepotError(f"nothing in the backup under ~/{rel}")
     emit(found, known, args)
@@ -169,6 +176,12 @@ def cmd_status(args):
                  "offloaded": index.offloaded(src)}
     info["warnings"] += [f"{ui.size(b)} in {p}, delete it when not needed"
                          for p, b in local.leftovers().items()]
+    for rel, aside in local.interrupted():
+        info["warnings"].append(
+            f"an offload of ~/{rel} is running or was interrupted; "
+            f"{aside} may hold files that are in no backup. "
+            + ("Compare the two before deleting it"
+               if local.look(rel) else "Repeat the offload to put it back"))
     if args.json:
         print(json.dumps(info, ensure_ascii=False))
         return
@@ -257,10 +270,16 @@ def cmd_system(args):
 def cmd_restic(args):
     if args.args[:1] == ["--"]:     # needed before options of restic
         del args.args[0]
+    if "--headless" in args.args:   # restic has no such option
+        args.args.remove("--headless")
+        Options.headless = True
     command = "restic " + shlex.join(args.args)
-    writes = any(a.startswith(("--target", "-t")) for a in args.args)
-    if args.args and (args.args[0] not in HARMLESS or writes):
-        consent.approve(f"run directly: {command}")
+    # Short options can be combined, such as -qt.
+    writes = any(re.match("--target|-[a-zA-Z]*t", a) for a in args.args)
+    secret = args.args[:1] == ["cat"] and {"key", "masterkey"} & {*args.args}
+    if args.args and (args.args[0] not in HARMLESS or writes or secret):
+        consent.approve(f"run directly: {command}",
+                        ["prints a key of the backup"] if secret else [])
     if ui.dry(f"would run {command}"):
         return 0
     return connect().run(*args.args, show=True, ok=range(256)).returncode
@@ -290,21 +309,36 @@ def cmd_remind(args):
     if not config.repository():
         return
     cfg, last = config.load(), config.read_state().get("last_backup", 0)
-    days = (time.time() - last) / 86400
-    if days > cfg["remind_days"]:
-        notify(f"Last backup {days:.0f} days ago" if last
-               else "No backup yet")
-    if key_warning(cfg):
-        notify(key_warning(cfg))
-
-
-def notify(text):
-    if ui.dry(text):
+    every, days = cfg["remind_days"], (time.time() - last) / 86400
+    if not every:
         return
+    # The timer asks at login and daily. Half a day of slack: it is not exact.
+    mark = config.STATE / "reminded"
+    if (mark.exists() and
+            time.time() - mark.stat().st_mtime < (every - 0.5) * 86400):
+        return
+    texts = [key_warning(cfg)]
+    if days > every:
+        texts.append(f"Last backup {days:.0f} days ago" if last
+                     else "No backup yet")
+    text = "\n".join(filter(None, texts))
+    # Unless it was shown, try again tomorrow.
+    if text and notify(text, cfg["remind_icon"]) and not Options.dry_run:
+        config.STATE.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+
+
+def notify(text, icon):
+    """Returns whether the desktop has taken it."""
+    if ui.dry(text):
+        return False
     try:
-        subprocess.run(["notify-send", "depot", text])
+        return not subprocess.run(
+            ["notify-send", "-a", "depot", "-u", "critical",
+             "-i", os.path.expanduser(icon), "depot", text]).returncode
     except FileNotFoundError:
         print(text)
+        return False
 
 
 def parser():
@@ -393,7 +427,8 @@ def parser():
                    help="one quoted argument each; lines from stdin if none")
     s = add("guide", cmd_guide, "instructions for AI agents; read this first")
     s.add_argument("topic", nargs="?", help="new-laptop or recovery")
-    add("remind", cmd_remind, "notify if the last backup is old")
+    add("remind", cmd_remind, "desktop notification if the last backup is "
+        "older than remind_days; run by a timer")
     return p
 
 
