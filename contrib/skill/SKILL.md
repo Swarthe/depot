@@ -56,8 +56,9 @@ the login password if programs have to be installed. Say so before you run it.
 - Exit code 5 means that the last step was not done and the user has to agree to
   what was printed. Repeat with `--yes` only if they do. If they already agreed
   to the preview, add `--yes` at once.
-- Exit code 4 with "locked": run `depot unlock --headless`. With "not approved"
-  or a cancelled window: stop and ask.
+- Exit code 4 with "locked": repeat the command with `--headless` if it says so,
+  otherwise run `depot unlock --headless`. With "not approved" or a cancelled
+  window: stop and ask.
 - Use `--force` only with explicit agreement.
 - `system apply`, `tidy`, `release`, `--drop-skipped` and changing `depot
   restic` commands need the user's login password. Add `--headless`: a window

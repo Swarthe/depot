@@ -85,6 +85,19 @@ encrypted. The file is not backed up: keep the passphrase elsewhere too.
 To keep it in memory only, set `unlock_hours` to a number of hours and run
 `depot lock`, then `depot unlock` whenever it is needed.
 
+Or keep it where only root can read it. A program can then use the backup only
+within the hours after you have typed your login password. In `config.toml`:
+
+    sudo = true
+    unlock_hours = 1
+
+and run `depot unlock`, which moves the passphrase to `/var/lib/depot`. Any
+command that opens the backup asks when the time is over; `find`, `ls` and
+`status` never do. This is only as strong as `sudo`: it does not help if a face
+scan is enough for that, or if you are in the groups `docker` or `disk`, and it
+does not stop a program that records what you type. The file is not encrypted,
+so the disk should be.
+
 These need your login password each time, and `--yes` does not replace it:
 
 - `system apply`

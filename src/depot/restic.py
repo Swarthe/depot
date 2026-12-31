@@ -1,5 +1,6 @@
 """Thin interface to the restic binary."""
 
+import contextlib
 import io
 import json
 import os
@@ -12,11 +13,12 @@ from functools import cached_property
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from depot import config, session
+from depot import config, progress, session
 from depot.config import CONFIG, HOME, RULES, DepotError, Options
 
 HOST = "depot"
-LOCKED, WRONG = 11, 12      # restic: repository locked, wrong passphrase
+# Exit codes of restic
+LOCKED, WRONG, INTERRUPTED = 11, 12, 130
 # Cannot change the repository or local files; the rest needs approval.
 HARMLESS = ("cat", "check", "diff", "dump", "find", "help", "list", "ls",
             "mount", "snapshots", "stats", "version")
@@ -107,6 +109,8 @@ class Restic:
             env = env | {"RESTIC_PASSWORD_FILE": f"/dev/fd/{pipe}"}
             env.pop("RESTIC_PASSWORD", None)
         try:
+            if isinstance(show, str):
+                return self._follow([*cmd, "--json"], show, env, pipe)
             return subprocess.run(
                 cmd, env=env, cwd=HOME, timeout=timeout,
                 pass_fds=(pipe,) if pipe else (),
@@ -122,7 +126,34 @@ class Restic:
             if pipe:
                 os.close(pipe)
 
+    def _follow(self, cmd, name, env, pipe):
+        """Like subprocess.run, with depot's own progress display."""
+        if progress.live():
+            env = env | {"RESTIC_PROGRESS_FPS": "4"}
+        with subprocess.Popen(cmd, env=env, cwd=HOME, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT,
+                              pass_fds=(pipe,) if pipe else ()) as job:
+            try:
+                summary, failure = progress.follow(job.stdout, name)
+            except BaseException as e:
+                # Ctrl+C reaches restic as well. It may first finish what it
+                # is sending; a lock that it leaves is removed by the next run.
+                for stop, wait in ((None, 5 * isinstance(e, KeyboardInterrupt)),
+                                   (job.terminate, 5), (job.kill, None)):
+                    if stop:
+                        stop()
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        job.wait(wait)
+                        break
+                raise
+        if job.returncode == INTERRUPTED:
+            raise KeyboardInterrupt
+        return subprocess.CompletedProcess(cmd, job.returncode, summary,
+                                           failure.encode())
+
     def run(self, *args, show=False, ok=(0,), timeout=None):
+        """'show' is True for restic's own output, or a name for a progress
+        line, for commands that report it."""
         if args and args[0] not in READ_ONLY:
             self._snapshots = None
         cmd = ["restic"]
@@ -135,7 +166,7 @@ class Restic:
             self._call(["restic", "unlock"], False)
             out = self._call([*cmd, "--retry-lock", "2m", *args], show)
         if out.returncode not in ok:
-            detail = "" if show else out.stderr.decode(errors="replace")
+            detail = (out.stderr or b"").decode(errors="replace")
             hint = ("\nif no other depot is running, use: depot restic "
                     "unlock --remove-all" if out.returncode == LOCKED else
                     "\nrun 'depot unlock' to type the passphrase again"
@@ -159,13 +190,13 @@ class Restic:
             self._snapshots = sorted(snaps, key=lambda s: s.time)
         return [s for s in self._snapshots if tag in s.tags]
 
-    def backup(self, rel, *tags, rules=True):
+    def backup(self, rel, *tags, rules=True, name=None):
         """Back up a path; returns the snapshot and whether all was read."""
         args = ["backup", "--host", HOST, "--tag", ",".join(tags)]
         if Options.dry_run:
             args.append("--dry-run")
         out = self.run(*args, *(self.rules() if rules else []),
-                       f"./{rel}" if rel else ".", show=True, ok=(0, 3))
+                       f"./{rel}" if rel else ".", show=name or rel, ok=(0, 3))
         snap = None if Options.dry_run else self.snapshots(tags[0])[-1]
         return snap, out.returncode == 0
 

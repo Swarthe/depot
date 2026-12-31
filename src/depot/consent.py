@@ -6,6 +6,7 @@ decision. One approval can cover a whole batch.
 """
 
 import atexit
+import contextlib
 import fcntl
 import os
 import pwd
@@ -20,7 +21,7 @@ from depot.config import DepotError, Locked, Options
 ROOM = 800          # bytes; pinentry breaks at about 1000
 WIDTH = 160         # characters per line in a window
 PROMPT = "Login password to approve"
-SKIP = "Login password, or nothing to skip"
+SKIP = "Login password, or Enter to skip"
 _parent = None      # process that started the private terminal
 _optional = set()   # titles of requests that can be skipped
 _sudo = None        # set to end the time in which sudo knows the password
@@ -98,25 +99,45 @@ def _fit(lines, risky):
 
 def ask(requests, commands=(), questions=(), prompt=PROMPT):
     """Show everything at once and take one password for all of it."""
-    if not host.password_check():
-        raise DepotError("this needs your login password, which cannot be "
-                         "checked on this system; do it on your laptop")
     lines = _lines(requests, commands, questions)
     risky = [x for *_, more in requests for x in more]
     text = _fit(lines, risky) if Options.headless else "\n".join(lines)
+    word = _login(prompt, text)
+    for title, items, *_ in requests:
+        Options.approved.setdefault(title, set()).update(items)
+    Options.agreed.update(questions)
+    if any(root for _, _, root, _ in requests):
+        _open_sudo(word)
+
+
+def _login(prompt, text=""):
+    """The login password, typed and checked."""
+    if not host.password_check():
+        raise DepotError("this needs your login password, which cannot be "
+                         "checked on this system; do it on your laptop")
     for _ in range(3):
         word = ui.secret(prompt, text)
         if not word:
             break
         if _correct(word):
-            for title, items, *_ in requests:
-                Options.approved.setdefault(title, set()).update(items)
-            Options.agreed.update(questions)
-            if any(root for _, _, root, _ in requests):
-                _open_sudo(word)
-            return
+            return word
         ui.say("wrong password")
     raise Locked("not approved, so this was not done")
+
+
+@contextlib.contextmanager
+def root(prompt):
+    """sudo for depot's own use, approving nothing else. Asks only if sudo is
+    not open already, and closes it again."""
+    if _sudo:
+        yield
+        return
+    if host.password_check():       # otherwise sudo asks by itself
+        _open_sudo(_login(prompt))
+    try:
+        yield
+    finally:
+        close_sudo()
 
 
 def _correct(word):

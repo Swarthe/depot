@@ -7,9 +7,9 @@ import time
 from datetime import date
 
 from depot import (apply, batch, config, consent, fetch, host, index, local,
-                   ops, plan, session, setup, system, ui)
+                   ops, plan, session, setup, system, ui, vault)
 from depot.config import HOME, DepotError, Options
-from depot.restic import HARMLESS, Restic
+from depot.restic import HARMLESS, WRONG, Restic
 
 
 def connect():
@@ -28,17 +28,38 @@ def cmd_unlock(args):
     cfg = config.load()
     hours = cfg["unlock_hours"] if args.hours is None else args.hours
     if ui.dry("the passphrase would be checked and "
-              + (f"kept for {hours:g} hours" if hours else "saved")):
+              + ("kept behind your login password" if cfg["sudo"] else
+                 f"kept for {hours:g} hours" if hours else "saved")):
         return
-    if hours and not host.keyring():
+    if hours and not cfg["sudo"] and not host.keyring():
         ui.say("the passphrase cannot be kept for some hours on this system; "
                "'--hours 0' saves it")
         return
-    passphrase = ui.secret("Backup passphrase")
-    Restic(cfg, passphrase).run("cat", "config")
-    session.store(passphrase, hours)
+    if cfg["sudo"] and vault.FILE.exists():
+        if fits(cfg, session.opened(hours)):
+            ui.say(f"unlocked for {hours:g} hours" if hours else
+                   "your login password opens the backup, each time")
+            return
+        ui.say("note: the passphrase of the backup has changed")
+    # Saved before 'sudo' was turned on, so there is no need to type it.
+    word = session.saved() if cfg["sudo"] else None
+    if not word or not fits(cfg, word):
+        word = ui.secret("Backup passphrase")
+        Restic(cfg, word).run("cat", "config")
+    session.store(word, hours, cfg["sudo"])
+    if cfg["sudo"]:
+        ui.say("only root can read the passphrase now; your login password "
+               "opens it" + (f" for {hours:g} hours" if hours else ""))
+        return
+    if vault.FILE.exists():
+        ui.say(f"note: no longer used, delete it: sudo rm {vault.FILE}")
     ui.say(f"unlocked for {hours:g} hours" if hours else "unlocked until "
            f"'depot lock'; saved in {ui.tilde(session.SAVED)}")
+
+
+def fits(cfg, word):
+    return not Restic(cfg, word).run("cat", "config",
+                                     ok=(0, WRONG)).returncode
 
 
 def cmd_lock(args):
@@ -185,6 +206,10 @@ def cmd_status(args):
             f"{aside} may hold files that are in no backup. "
             + ("Compare the two before deleting it"
                if local.look(rel) else "Repeat the offload to put it back"))
+    if config.settings()["sudo"] and session.saved():
+        info["warnings"].append("the passphrase is still in a plain file; "
+                                "'depot unlock' puts it behind your login "
+                                "password")
     if args.json:
         print(json.dumps(info, ensure_ascii=False))
         return
@@ -432,5 +457,7 @@ def main(argv=None):
         ui.say("depot:", e, stream=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("depot: interrupted", file=sys.stderr)
+        again = args.command in ("backup", "offload", "pull")
+        ui.say("\ndepot: interrupted" + ("; repeat it to continue" if again
+                                         else ""), stream=sys.stderr)
         return 130

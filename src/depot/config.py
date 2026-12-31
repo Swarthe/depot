@@ -27,6 +27,7 @@ DEFAULTS = {
     "repository": "",
     "machine": platform.node(),
     "limit_upload": 0,
+    "sudo": False,
     "unlock_hours": 0,
     "remind_days": 7,
     "seed": [],

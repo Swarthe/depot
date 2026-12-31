@@ -12,8 +12,12 @@ repository = ""
 
 # Upload limit in KiB/s, 0 for none.
 limit_upload = 0
+# true keeps the passphrase where only root can read it, so that opening the
+# backup takes your login password. Run 'depot unlock' afterwards.
+sudo = false
 # 0 saves the passphrase on this device until 'depot lock' or 'disconnect'.
-# Otherwise it is kept in memory only, for so many hours.
+# Otherwise it is kept in memory only, for so many hours. With 'sudo', this is
+# how long one login password lasts, and with 0 every command asks.
 unlock_hours = 0
 # 'depot due', for status bars, speaks up after this many days without a
 # backup. 0 for never.

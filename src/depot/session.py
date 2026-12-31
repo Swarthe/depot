@@ -1,13 +1,13 @@
-"""The backup passphrase: saved on this device, or kept for some hours in the
-kernel keyring, which forgets it by itself.
+"""The backup passphrase: saved on this device, for the user or for root to
+read, or kept for some hours in the kernel keyring, which forgets it by itself.
 
-If neither is possible, each command asks once.
+If none of these is possible, each command asks once.
 """
 
 import os
 import subprocess
 
-from depot import config, host, ui
+from depot import config, host, ui, vault
 from depot.config import DepotError, Locked
 
 NAME = "depot"
@@ -28,14 +28,24 @@ def _find():
     return out.stdout.decode().strip() if out.returncode == 0 else None
 
 
-def store(passphrase, hours):
-    """Keep it for so many hours, or with 0 until lock()."""
+def store(passphrase, hours, sudo=False):
+    """Keep it for so many hours, or with 0 until lock(); or behind the login
+    password for good, and open for so many hours."""
+    if sudo:
+        vault.write(passphrase)
+        cache(passphrase, hours)
+    elif hours:
+        cache(passphrase, hours)
+    else:
+        lock()
+        config.save(SAVED, passphrase.encode(), 0o600)
+
+
+def cache(passphrase, hours):
+    """Keep it in memory only; with 0 hours, for this command."""
     global _typed
     lock()
-    if not hours:
-        config.save(SAVED, passphrase.encode(), 0o600)
-        return
-    if not host.keyring():
+    if not hours or not host.keyring():
         _typed = passphrase
         return
     # A key added straight to @u is not always possessed by this session,
@@ -55,14 +65,18 @@ def store(passphrase, hours):
 
 
 def lock():
-    """Forget it, wherever it is. Returns whether it was anywhere."""
-    saved = SAVED.exists()
+    """Forget it, except in root's file. Returns whether it was anywhere."""
+    had = SAVED.exists()
     SAVED.unlink(missing_ok=True)
     key = _find() if host.keyring() else None
     if key:
         _keyctl("revoke", key)
         _keyctl("unlink", key, "@u")
-    return saved or bool(key)
+    return had or bool(key)
+
+
+def saved():
+    return SAVED.read_text().rstrip("\n") if SAVED.exists() else None
 
 
 def _provided():
@@ -71,9 +85,9 @@ def _provided():
 
 
 def _kept():
-    if SAVED.exists():
-        return SAVED.read_text().rstrip("\n")
-    if not host.keyring():
+    if (word := saved()) is not None:
+        return word
+    if _typed is not None or not host.keyring():
         return _typed
     key = _find()
     out = _keyctl("pipe", key) if key else None
@@ -86,10 +100,20 @@ def passphrase():
     if _provided():
         return None
     word = _kept()
+    cfg = config.settings()
+    if word is None and cfg["sudo"] and vault.FILE.exists():
+        word = opened(cfg["unlock_hours"])
     if word is None and not host.keyring():
         word = _typed = ui.secret("Backup passphrase")
     if word is None:
         raise Locked("locked: run 'depot unlock'")
+    return word
+
+
+def opened(hours):
+    """The passphrase from root's file, for the login password."""
+    word = vault.read()
+    cache(word, hours)
     return word
 
 

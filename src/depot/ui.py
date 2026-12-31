@@ -22,7 +22,7 @@ TK = ("import sys, tkinter as t, tkinter.simpledialog as d; r = t.Tk(); "
       "sys.exit(1) if s is None else print(s)")
 
 
-BOLD, RED, GREEN, YELLOW, CYAN = "1", "1;31", "1;32", "1;33", "36"
+BOLD, DIM, RED, GREEN, YELLOW, CYAN = "1", "2", "1;31", "1;32", "1;33", "36"
 STARTS = {"warning:": YELLOW, "note:": YELLOW, "dry run:": CYAN,
           "next:": GREEN, "depot:": RED}
 
@@ -54,6 +54,25 @@ def say(*parts, stream=None):
             line = paint(line, BOLD, stream)
         print(line, file=stream)
     stream.flush()
+
+
+def fit(text, width):
+    return (text if len(text) <= width else text[:width - 1] + "…").ljust(width)
+
+
+def done(name, text):
+    """A step that is finished."""
+    if sys.stdout.isatty():
+        print(paint("✓", GREEN), fit(name, 20), text, flush=True)
+    else:
+        say(f"{name}: {text}")
+
+
+def duration(seconds):
+    if seconds < 60:
+        return f"{seconds:.0f} s"
+    hours, minutes = divmod(round(seconds / 60), 60)
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
 def tilde(path):
@@ -103,7 +122,8 @@ def secret(prompt, about=""):
     if Options.headless:
         return _window(f"{about}\n\n{prompt}" if about else prompt)
     if sys.stdin.isatty():
-        print(about, end="\n" if about else "", flush=True)
+        if about:
+            say(about)
         return getpass.getpass(prompt + ": ")
     raise Locked("there is no terminal to type a secret in; repeat with "
                  "--headless to ask in a window")

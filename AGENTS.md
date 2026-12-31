@@ -27,14 +27,15 @@ phone backup over adb into a repository of its own.
 - `src/depot/cli.py`: commands. `ops.py`: backup, offload, release, tidy.
   `fetch.py`: every kind of pull. `batch.py`: several commands, one approval.
   `restic.py`: restic calls and snapshot tags. `index.py`: cached listings.
-  `local.py`: local checks and deletion. `session.py`: passphrase, saved or in
-  the kernel keyring. `system.py`: record of changes to stock Arch, and copies
-  of `extra` folders outside home. `packages.py`: scan against pacman's mtree
-  records. `plan.py`: compares with another laptop's record. `apply.py`: carries
-  out the safe part, in the order given in `run()`. `ui.py`: messages, prompts,
-  windows, sudo. `consent.py`: approval with the login password. `setup.py`:
-  `init` and `disconnect`. `host.py`: what this system can do; ask it instead of
-  testing for programs elsewhere.
+  `local.py`: local checks and deletion. `session.py`: passphrase, saved, in
+  root's file (`vault.py`) or in the kernel keyring. `progress.py`: progress
+  line. `system.py`: record of changes to stock Arch, and copies of `extra`
+  folders outside home. `packages.py`: scan against pacman's mtree records.
+  `plan.py`: compares with another laptop's record. `apply.py`: carries out the
+  safe part, in the order given in `run()`. `ui.py`: messages, prompts, windows,
+  sudo. `consent.py`: approval with the login password. `setup.py`: `init` and
+  `disconnect`. `host.py`: what this system can do; ask it instead of testing
+  for programs elsewhere.
 - `rules/exclude.txt`: what the backup skips. `rules/system.txt`: which system
   files are common, laptop-specific or risky. Files of the same name in
   `~/.config/depot` add to them. `notes.md` there is the user's advice for

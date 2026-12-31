@@ -8,7 +8,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from depot import config, consent, host, index, session, ui
+from depot import config, consent, host, index, session, ui, vault
 from depot.config import CACHE, CONFIG, HOME, ROOT, STATE, DepotError
 from depot.restic import HOST, WRONG, Restic, own_folder
 
@@ -52,6 +52,9 @@ def init(args):
     if keys:
         write("credentials", "".join(f"{k}={v}\n" for k, v in keys.items()))
     write("config.toml", text)
+    if config.parse(text, "config.toml")["sudo"] and session.saved():
+        ui.say("note: the settings want the passphrase behind your login "
+               "password; 'depot unlock' moves it there")
     if exists:
         src = index.refresh(restic)
         ui.say("connected" + (f"; latest backup: {src.home.time:%F %H:%M} "
@@ -190,7 +193,8 @@ def probe(cfg, keys):
 
 
 def connect(cfg, keys):
-    if session.unlocked():
+    if session.unlocked() or (
+            cfg["sudo"] and vault.FILE.exists()):
         restic = Restic(cfg, None, keys)
         if not restic.run("cat", "config", ok=(0, WRONG)).returncode:
             return restic
@@ -198,8 +202,17 @@ def connect(cfg, keys):
     restic = Restic(cfg, word, keys)
     if restic.run("cat", "config", ok=(0, WRONG)).returncode:
         raise config.Locked("wrong passphrase; nothing was changed")
-    session.store(word, cfg["unlock_hours"])
+    remember(word, cfg)
     return restic
+
+
+def remember(word, cfg):
+    """Not being able to is no reason to stop halfway."""
+    try:
+        session.store(word, cfg["unlock_hours"], cfg["sudo"])
+    except DepotError as e:
+        ui.say(f"warning: the passphrase was not stored: {e}\n"
+               "run 'depot unlock' later")
 
 
 def create(cfg, keys):
@@ -214,7 +227,7 @@ def create(cfg, keys):
         raise DepotError("the passphrases differ")
     restic = Restic(cfg, word, keys)
     restic.run("init")
-    session.store(word, cfg["unlock_hours"])
+    remember(word, cfg)
     return restic
 
 
@@ -251,6 +264,8 @@ def disconnect(yes):
                "elsewhere if you need it again.", yes)
     if ui.dry("nothing was removed"):
         return
+    if config.settings()["sudo"]:
+        vault.remove()
     session.lock()
     write("config.toml", with_address(
         (CONFIG / "config.toml").read_text(), ""))

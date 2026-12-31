@@ -206,7 +206,7 @@ def download(restic, snap, files):
     config.save(names, "".join(f"{_line(p)}\n" for p in patterns).encode())
     # Completes what an interrupted download left, and checks its content.
     restic.run("restore", snap.id, "--target", str(folder), "--overwrite",
-               "if-changed", "--include-file", str(names), show=True)
+               "if-changed", "--include-file", str(names), show="download")
     found = [rel for rel, st in local.walk("", folder)
              if local.matches(files.get(local.shown(rel)), st)]
     lost = files.keys() - {local.shown(p) for p in found}

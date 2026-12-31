@@ -10,8 +10,8 @@ from depot.index import within
 from depot.restic import HOST, root_tag
 
 BIG = 500 * 10**6
-ROOT_FILES = ("save system files that only root can read, such as sudo rules "
-              "and network passwords; they are new or have changed")
+ROOT_FILES = ("save the system files that only root can read; they are new or "
+              "have changed")
 CLEAR = ("Clear ~/{} from this laptop? The backup is then the only copy that "
          "depot knows of.")
 
@@ -33,14 +33,15 @@ def backup(restic, yes=False):
     machine = restic.cfg["machine"]
     record(machine)     # may ask, so before anything that takes long
     if not src.home and not Options.dry_run:
-        for rel in restic.cfg["seed"]:
-            if (HOME / rel).exists():
-                ui.say(f"first upload: {rel}")
-                restic.backup(rel, "seed")
+        first = [x for x in restic.cfg["seed"] if (HOME / x).exists()]
+        if first:
+            ui.say(f"first {', '.join(first)}, then everything else")
+        for rel in first:
+            restic.backup(rel, "seed")
     if not Options.dry_run:
         system.mirror(machine, restic.cfg["extra"])
     snap, complete = restic.backup("", "home", f"machine={machine}",
-                                   f"laptop={me}")
+                                   f"laptop={me}", name="home folder")
     if ui.dry("nothing was uploaded"):
         return complete
     config.write_state(base=snap.key, last_backup=time.time(), ask=False)
@@ -49,6 +50,9 @@ def backup(restic, yes=False):
         report_growth(before, index.listing(restic, src.home))
     if not complete:
         ui.say("warning: some files could not be read, see above")
+    days = restic.cfg["remind_days"]
+    ui.say("backed up" + (f"; the next one is due in {days} days" if days
+                          else ""))
     return complete
 
 
@@ -60,6 +64,7 @@ def record(machine):
     try:
         if not ui.dry("system changes and extra folders are not recorded"):
             system.capture(machine)
+            ui.done("system settings", "recorded")
     except DepotError as e:
         ui.say("warning:", e)
         return
