@@ -1,7 +1,8 @@
 # What the backup skips. Everything else in the home folder is included.
 # restic patterns: $HOME is expanded, ! re-includes, ** spans folders.
 # To skip one folder without a rule, put an empty .nobackup file in it. Own rules
-# go in ~/.config/depot/exclude.txt.
+# go in ~/.config/depot/exclude.txt. AI models are skipped as well, by
+# 'names_only' in the settings, which keeps a list of them.
 
 # depot itself, installed on each laptop, and its local data
 $HOME/.local/lib/depot
@@ -80,12 +81,6 @@ $HOME/.config/google-chrome-for-testing
 $HOME/.config/google-chrome-for-testing-headless
 $HOME/.config/playwright-mcp
 
-# AI models (their names are recorded by 'depot system save')
-$HOME/.EasyOCR
-$HOME/.keras
-$HOME/.local/share/.u2net
-$HOME/.local/share/llama.cpp
-
 # Games: installed files only, saves stay in
 $HOME/.minecraft/assets
 $HOME/.minecraft/bin
@@ -101,21 +96,6 @@ $HOME/.steam*
 $HOME/.local/share/Steam/steamapps/common
 $HOME/.local/share/Steam/steamapps/shadercache
 $HOME/.local/share/Paradox Interactive/launcher-v2
-
-# Histories
-$HOME/.python_history
-$HOME/.local/share/fish/fish_history
-$HOME/.local/share/recently-used.xbel
-$HOME/.local/share/iwctl/history
-$HOME/.config/gthumb/history.xbel
-$HOME/.mozilla/firefox/*/places.sqlite*
-$HOME/.config/mozilla/firefox/*/places.sqlite*
-$HOME/.mozilla/firefox/*/favicons.sqlite*
-$HOME/.config/mozilla/firefox/*/favicons.sqlite*
-$HOME/.mozilla/firefox/*/formhistory.sqlite*
-$HOME/.config/mozilla/firefox/*/formhistory.sqlite*
-$HOME/.mozilla/firefox/*/sessionstore*
-$HOME/.config/mozilla/firefox/*/sessionstore*
 
 # Login sessions that renew themselves: sign in again instead
 $HOME/.mozilla/firefox/*/cookies.sqlite*

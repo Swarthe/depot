@@ -23,8 +23,10 @@ remind_days = 7
 seed = []
 # Personal data outside home, copied in before each backup; * is a wildcard.
 extra = []
-# Folders of AI models, relative to home, of which only the names are recorded.
-models = [".local/share/llama.cpp"]
+# Folders in home to skip, keeping only a list of their file names and sizes,
+# for large things that can be downloaded again. The usual folders of AI models
+# (llama.cpp, u2net, EasyOCR, Keras) are always treated like this.
+names_only = []
 # Expiry date of the storage key, for a warning 30 days ahead.
 key_expires = ""
 

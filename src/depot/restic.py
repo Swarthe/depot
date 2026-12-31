@@ -170,9 +170,12 @@ class Restic:
         return snap, out.returncode == 0
 
     def rules(self):
-        folder = own_folder(self.cfg["repository"])
-        return rule_args() + (
-            ["--exclude", escape(str(folder).lstrip("/"))] if folder else [])
+        folders = config.names_only(self.cfg)
+        if own := own_folder(self.cfg["repository"]):
+            folders.append(own)
+        return rule_args() + [
+            x for f in folders
+            for x in ("--exclude", escape(str(f).strip("/")))]
 
     def would_include(self, rel, like=None):
         """Local paths under rel that the exclusion rules let through.

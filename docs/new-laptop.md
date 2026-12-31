@@ -90,8 +90,9 @@ To silence anything else that belongs to one laptop:
     depot system ignore /etc/some/file
     depot system ignore 'package:some-driver*'
 
-The record is in `~/.local/share/depot/system/OLD-HOSTNAME`. `models.txt` lists
-AI models to download again, and `opt.txt` what was in `/opt`.
+The record is in `~/.local/share/depot/system/OLD-HOSTNAME`. `names-only.txt`
+lists AI models and other files to download again, and `opt.txt` what was in
+`/opt`.
 
 ## 5. Files
 

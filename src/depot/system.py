@@ -142,11 +142,10 @@ def _record(dest):
                             HOME / ".config/systemd/user"])):
         _write(dest, f"{name}.txt", sorted(
             {p.name for d in folders for p in Path(d).glob("*.wants/*")}))
-    _write(dest, "models.txt",
-           [f"{p.stat().st_size}\t{p.relative_to(HOME)}"
-            for d in config.load()["models"]
-            for p in sorted((HOME / d).rglob("*"))
-            if p.is_file()])
+    _write(dest, "names-only.txt",
+           [f"{p.stat().st_size}\t{os.path.relpath(p, HOME)}"
+            for d in config.names_only(config.load())
+            for p in sorted(d.rglob("*")) if p.is_file()])
 
 
 def _root_names(machine):

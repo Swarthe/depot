@@ -31,12 +31,17 @@ DEFAULTS = {
     "remind_days": 7,
     "seed": [],
     "extra": [],
-    "models": [".local/share/llama.cpp"],
+    "names_only": [],
     "key_expires": "",
     "keep_daily": 7,
     "keep_weekly": 4,
     "keep_monthly": 12,
 }
+
+
+# AI models: large, and can be downloaded again.
+NAMES_ONLY = (".local/share/llama.cpp", ".local/share/.u2net", ".EasyOCR",
+              ".keras")
 
 
 class Options:
@@ -78,6 +83,12 @@ def load():
     if not cfg["repository"]:
         raise DepotError("not connected to a backup: run 'depot init'")
     return cfg
+
+
+def names_only(cfg):
+    """Folders that are skipped except for a list of what is in them."""
+    return [HOME / os.path.expanduser(p)
+            for p in dict.fromkeys([*NAMES_ONLY, *cfg["names_only"]])]
 
 
 def repository():

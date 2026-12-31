@@ -14,9 +14,15 @@ sys.path.insert(0, str(ROOT))
 class System(Case):
     def test_capture(self):
         real = {"PATH": os.environ["PATH"]}
+        conf = self.a.home / ".config/depot/config.toml"
+        conf.write_text(conf.read_text() + 'names_only = ["~/iso"]\n')
+        self.a.write("iso/arch.iso", "123")
+        self.a.write(".local/share/llama.cpp/m.gguf", "1")
         self.a("system", "save", env=real)
         dest = self.a.home / ".local/share/depot/system/a"
         etc = dest / "common/etc"
+        self.assertEqual((dest / "names-only.txt").read_text(),
+                         "1\t.local/share/llama.cpp/m.gguf\n3\tiso/arch.iso\n")
         self.assertTrue((etc / "locale.conf").exists())
         self.assertFalse((etc / "passwd").exists())
         self.assertFalse((etc / "fstab").exists())

@@ -17,19 +17,22 @@ class Rules(Case):
                 ".ssh/id_ed25519", ".minecraft/saves/w/level.dat",
                 ".claude/projects/p/memory/MEMORY.md", ".claude/CLAUDE.md",
                 ".local/share/keepass/passwords.kdbx",
-                ".local/share/pass/data.pass", ".config/fish/config.fish"]
+                ".local/share/pass/data.pass", ".config/fish/config.fish",
+                ".local/share/fish/fish_history"]
         skip = ["code/app/node_modules/m/i.js", "code/app/.venv/bin/python",
                 ".cache/big", ".local/share/llama.cpp/m.gguf",
                 ".minecraft/assets/a", ".claude/projects/p/s.jsonl",
                 ".claude/projects/p/s/subagents/t.jsonl",
                 ".claude/.credentials.json", ".android/avd/disk.img",
-                ".local/share/fish/fish_history", "data/huge.bin",
+                "data/huge.bin", "iso [1]/arch.iso", ".keras/m.h5",
                 "code/rust/target/debug/bin",
                 "code/trade/data/t.csv",
                 ".config/app/GPUCache/data_0"]
         for path in keep + skip:
             self.a.write(path)
         self.a.write("data/.nobackup", "")
+        conf = self.a.home / ".config/depot/config.toml"
+        conf.write_text(conf.read_text() + 'names_only = ["iso [1]"]\n')
         self.a.write(".config/depot/exclude.txt", "$HOME/code/trade/data\n")
         self.a.write("code/rust/target/CACHEDIR.TAG",
                      "Signature: 8a477f597d28d172789f06886806bc55")

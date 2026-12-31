@@ -172,7 +172,8 @@ tries them one by one and goes on without those that fail.
 - `docs/new-laptop.md`: moving to another laptop
 - `docs/recovery.md`: recovery kit, key renewal, emergencies
 - `rules/exclude.txt`: what is not backed up; add your own rules in
-  `~/.config/depot/exclude.txt`
+  `~/.config/depot/exclude.txt`, or folders in `names_only` in `config.toml` to
+  keep a list of what was in them
 - `rules/system.txt`: which system files are shared, risky or hardware-specific
 
 ## Licence
