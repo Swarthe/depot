@@ -18,7 +18,8 @@ from depot.restic import escape
 
 # This laptop's own access to the repository. An older or foreign copy must
 # not replace it, unless asked for by name.
-OWN = (".config/depot/config.toml", ".config/depot/credentials")
+OWN = (".config/depot/config.toml", ".config/depot/credentials",
+       ".config/depot/passphrase")
 PATTERNS = 2000     # restic compares every file with every pattern
 
 

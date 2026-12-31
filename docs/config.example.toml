@@ -12,12 +12,12 @@ repository = ""
 
 # Upload limit in KiB/s, 0 for none.
 limit_upload = 0
-unlock_hours = 4
-# Without a backup for this many days, a desktop notification says so, and again
-# after as many days. 0 for never.
+# 0 saves the passphrase on this device until 'depot lock' or 'disconnect'.
+# Otherwise it is kept in memory only, for so many hours.
+unlock_hours = 0
+# 'depot due', for status bars, speaks up after this many days without a
+# backup. 0 for never.
 remind_days = 7
-# Name in the icon theme, or a path.
-remind_icon = "folder-backup"
 
 # First upload: these folders go before the full backup.
 seed = []

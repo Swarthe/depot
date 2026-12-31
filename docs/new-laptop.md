@@ -10,7 +10,6 @@ such as on a console, they run that command themselves.
 
 ## 0. Old laptop, last time
 
-    depot unlock --hours 24
     depot system save --root
     depot backup
     depot status --skipped
@@ -45,9 +44,9 @@ such as `~/kit`:
     depot init --from ~/kit
     rm -r ~/kit
 
-`init` installs restic, checks the address, asks for the passphrase and takes
-over your own rules from the backup. Without `--from` it asks for the address
-and the storage key.
+`init` installs restic, checks the address, asks for the passphrase, saves it on
+this laptop and takes over your own rules from the backup. Without `--from` it
+asks for the address and the storage key.
 
 ## 3. System record
 
@@ -97,9 +96,8 @@ AI models to download again, and `opt.txt` what was in `/opt`.
 
 ## 5. Files
 
-Run `depot unlock --hours 24` again if needed, then log out of the desktop and
-work from a console, so that running programs do not overwrite their restored
-settings.
+Log out of the desktop and work from a console, so that running programs do not
+overwrite their restored settings.
 
 Everything, if it fits:
 

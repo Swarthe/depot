@@ -6,7 +6,7 @@ Keep these in KeePass, with a copy of the database on the phone and one in a
 place that survives losing both devices. The backup contains the database too,
 but cannot be opened without it.
 
-- backup passphrase
+- backup passphrase; the copy that depot saves on the laptop is not backed up
 - `~/.config/depot/credentials` and `config.toml`, as attachments
 - Scaleway login and 2FA recovery codes
 - GPG and SSH private keys, as attachments:
@@ -20,7 +20,7 @@ but cannot be opened without it.
 ## Renewing the daily key
 
 For the user, since agents must not read `credentials`. Keys last a year at
-most. `depot status` and the reminder warn 30 days ahead. Extend the key, using
+most. `depot status` and `depot due` warn 30 days ahead. Extend the key, using
 the first value in `credentials`:
 
     scw iam api-key update ACCESS_KEY expires-at=2028-12-01T00:00:00Z
@@ -109,4 +109,5 @@ depot, then copy the repository as it was before the damage:
    since the saved one no longer works.
 3. Follow `new-laptop.md`.
 4. Revoke the GitHub login, SSH keys and API keys that were on it.
-5. If it may have been unlocked, run `depot restic key passwd` as well.
+5. If its disk was not encrypted, or it was taken while running, the passphrase
+   is known as well: run `depot restic key passwd`, then `depot unlock`.

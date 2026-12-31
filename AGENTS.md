@@ -27,12 +27,12 @@ phone backup over adb into a repository of its own.
 - `src/depot/cli.py`: commands. `ops.py`: backup, offload, release, tidy.
   `fetch.py`: every kind of pull. `batch.py`: several commands, one approval.
   `restic.py`: restic calls and snapshot tags. `index.py`: cached listings.
-  `local.py`: local checks and deletion. `session.py`: passphrase in the kernel
-  keyring. `system.py`: record of changes to stock Arch, and copies of `extra`
-  folders outside home. `packages.py`: scan against pacman's mtree records.
-  `plan.py`: compares with another laptop's record. `apply.py`: carries out the
-  safe part, in the order given in `run()`. `ui.py`: prompts, windows, sudo.
-  `consent.py`: approval with the login password. `setup.py`: `init` and
+  `local.py`: local checks and deletion. `session.py`: passphrase, saved or in
+  the kernel keyring. `system.py`: record of changes to stock Arch, and copies
+  of `extra` folders outside home. `packages.py`: scan against pacman's mtree
+  records. `plan.py`: compares with another laptop's record. `apply.py`: carries
+  out the safe part, in the order given in `run()`. `ui.py`: prompts, windows,
+  sudo. `consent.py`: approval with the login password. `setup.py`: `init` and
   `disconnect`. `host.py`: what this system can do; ask it instead of testing
   for programs elsewhere.
 - `rules/exclude.txt`: what the backup skips. `rules/system.txt`: which system
@@ -43,8 +43,8 @@ phone backup over adb into a repository of its own.
 - `docs/new-laptop.md`, `docs/recovery.md`, `docs/config.example.toml`
 - `install.sh`: copies to `~/.local/lib/depot`, so changes here reach the
   `depot` command only when it is run again, or always after `--link`
-- `contrib/systemd/` (reminder), `contrib/skill/SKILL.md` (agent instructions,
-  also printed by `depot guide`; keep them short)
+- `contrib/skill/SKILL.md`: agent instructions, also printed by `depot guide`;
+  keep them short
 - `tests/run.sh`: end-to-end tests; needs `restic` in PATH
 
 ## Design
@@ -77,6 +77,7 @@ phone backup over adb into a repository of its own.
 
 ## Rules for agents
 
-- Never ask for, read or print the passphrase or `~/.config/depot/credentials`.
+- Never ask for, read or print the passphrase, or `passphrase` and
+  `credentials` in `~/.config/depot`.
 - Never work around an approval, for example with plain restic, sudo or scw.
 - Do not use `--yes` unless the user has agreed after seeing the preview.

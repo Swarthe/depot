@@ -1,6 +1,0 @@
-[Unit]
-Description=Remind about overdue depot backups
-
-[Service]
-Type=oneshot
-ExecStart=%h/.local/bin/depot remind

@@ -9,6 +9,7 @@ $HOME/.local/bin/depot
 $HOME/.claude/skills/depot
 $HOME/.codex/skills/depot
 $HOME/.local/state/depot
+$HOME/.config/depot/passphrase
 $HOME/.local/share/depot/trash
 $HOME/.local/share/depot/clearing
 $HOME/.local/share/depot/incoming

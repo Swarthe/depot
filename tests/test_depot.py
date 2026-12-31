@@ -219,8 +219,6 @@ class DryRun(Case):
             self.assertIn("dry", self.a(*args, "-n").lower(), args)
         self.assertIn("code/node_modules", self.a("offload", "code", "-n"))
         self.assertIn("stray", b("pull", "--delete", "-n"))
-        self.assertEqual(self.a("remind", "-n"), "")
-        self.assertIn("dry", b("remind", "-n"))
         self.assertEqual(self.state(), before)
 
 

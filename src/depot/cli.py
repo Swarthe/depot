@@ -1,9 +1,7 @@
 import argparse
 import json
-import os
 import re
 import shlex
-import subprocess
 import sys
 import time
 from datetime import date
@@ -28,21 +26,23 @@ def cmd_disconnect(args):
 
 def cmd_unlock(args):
     cfg = config.load()
-    if ui.dry("the passphrase would be checked and cached"):
+    hours = cfg["unlock_hours"] if args.hours is None else args.hours
+    if ui.dry("the passphrase would be checked and "
+              + (f"kept for {hours:g} hours" if hours else "saved")):
         return
-    if not host.keyring():
-        print("the passphrase cannot be kept on this system; every command "
-              "that needs it asks")
+    if hours and not host.keyring():
+        print("the passphrase cannot be kept for some hours on this system; "
+              "'--hours 0' saves it")
         return
     passphrase = ui.secret("Backup passphrase")
     Restic(cfg, passphrase).run("cat", "config")
-    hours = args.hours or cfg["unlock_hours"]
     session.store(passphrase, hours)
-    print(f"unlocked for {hours:g} hours")
+    print(f"unlocked for {hours:g} hours" if hours else
+          f"unlocked until 'depot lock'; saved in {session.SAVED}")
 
 
 def cmd_lock(args):
-    if ui.dry("the cached passphrase would be forgotten"):
+    if ui.dry("the passphrase would be forgotten on this device"):
         return
     print("locked" if session.lock() else "was already locked")
 
@@ -152,8 +152,8 @@ def key_warning(cfg):
     days = (date.fromisoformat(str(cfg["key_expires"])) - date.today()).days
     if days > 30:
         return None
-    return (f"The Scaleway key expires in {days} days" if days >= 0
-            else "The Scaleway key has expired")
+    return (f"storage key expires in {days} days" if days >= 0
+            else "storage key has expired")
 
 
 def cmd_status(args):
@@ -305,40 +305,16 @@ def cmd_batch(args):
                      parser(), args.yes)
 
 
-def cmd_remind(args):
+def cmd_due(args):
     if not config.repository():
         return
-    cfg, last = config.load(), config.read_state().get("last_backup", 0)
-    every, days = cfg["remind_days"], (time.time() - last) / 86400
-    if not every:
-        return
-    # The timer asks at login and daily. Half a day of slack: it is not exact.
-    mark = config.STATE / "reminded"
-    if (mark.exists() and
-            time.time() - mark.stat().st_mtime < (every - 0.5) * 86400):
-        return
+    cfg, last = config.load(), config.read_state().get("last_backup")
+    days = (time.time() - last) / 86400 if last else None
     texts = [key_warning(cfg)]
-    if days > every:
-        texts.append(f"Last backup {days:.0f} days ago" if last
-                     else "No backup yet")
-    text = "\n".join(filter(None, texts))
-    # Unless it was shown, try again tomorrow.
-    if text and notify(text, cfg["remind_icon"]) and not Options.dry_run:
-        config.STATE.mkdir(parents=True, exist_ok=True)
-        mark.touch()
-
-
-def notify(text, icon):
-    """Returns whether the desktop has taken it."""
-    if ui.dry(text):
-        return False
-    try:
-        return not subprocess.run(
-            ["notify-send", "-a", "depot", "-u", "critical",
-             "-i", os.path.expanduser(icon), "depot", text]).returncode
-    except FileNotFoundError:
-        print(text)
-        return False
+    if cfg["remind_days"] and (days is None or days > cfg["remind_days"]):
+        texts.insert(0, f"{days:.0f} days" if last else "no backup")
+    if any(texts):
+        print(", ".join(filter(None, texts)))
 
 
 def parser():
@@ -375,9 +351,10 @@ def parser():
                    "is asked for")
     add("disconnect", cmd_disconnect, "forget the backup and its keys on this "
         "device; the backup stays", yes)
-    s = add("unlock", cmd_unlock, "cache the passphrase for a few hours")
-    s.add_argument("--hours", type=float)
-    add("lock", cmd_lock, "forget the cached passphrase")
+    s = add("unlock", cmd_unlock, "save the passphrase on this device")
+    s.add_argument("--hours", type=float, help="keep it in memory only, for "
+                   "so long; 0 saves it. Default: unlock_hours")
+    add("lock", cmd_lock, "forget the passphrase on this device")
     add("backup", cmd_backup, "save the home folder, deletions included", yes)
     s = add("pull", cmd_pull, "fetch a path from the backup", yes,
             ("--delete", "match the latest backup exactly"),
@@ -427,8 +404,8 @@ def parser():
                    help="one quoted argument each; lines from stdin if none")
     s = add("guide", cmd_guide, "instructions for AI agents; read this first")
     s.add_argument("topic", nargs="?", help="new-laptop or recovery")
-    add("remind", cmd_remind, "desktop notification if the last backup is "
-        "older than remind_days; run by a timer")
+    add("due", cmd_due, "short text for a status bar if the last backup is "
+        "older than remind_days or the storage key expires; else nothing")
     return p
 
 

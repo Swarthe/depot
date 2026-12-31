@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install or update: command, agent skill, reminder. Then run 'depot init'.
+# Install or update: command and agent skill. Then run 'depot init'.
 # Copies depot to ~/.local/lib/depot, so that this folder can be deleted.
 # With --link, the command uses this folder instead, to work on depot itself.
 set -eu
@@ -31,16 +31,6 @@ for agent in "$HOME/.claude" "$HOME/.codex"; do
         ln -sfn "$app/contrib/skill" "$agent/skills/depot"
     fi
 done
-
-if command -v systemctl >/dev/null; then
-    units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-    mkdir -p "$units"
-    cp contrib/systemd/depot-remind.* "$units/"
-    systemctl --user daemon-reload &&
-        systemctl --user enable depot-remind.timer &&
-        systemctl --user restart depot-remind.timer ||
-        echo "no reminder: systemd is not running for this user"
-fi
 
 command -v python3 >/dev/null || echo "Install Python 3.11 or newer first."
 echo "depot is in $app"

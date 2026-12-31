@@ -1,9 +1,9 @@
 """Connecting, disconnecting, and systems that lack something."""
 
+import json
 import os
 import shutil
 import subprocess
-import time
 import unittest
 
 from tests.common import ROOT, Case, Laptop
@@ -41,7 +41,7 @@ class Init(Case):
         c, address = self.fresh("c"), str(self.base / "other")
         self.assertIn("--repository", c("init", code=1))
         self.assertIn("run 'depot init'", c("backup", code=1))
-        self.assertEqual(c("remind"), "")
+        self.assertEqual(c("due"), "")
         out = c("init", "--repository", address, code=5)
         self.assertIn("--new", out)
         self.assertFalse(c.has(".config/depot"))
@@ -68,6 +68,9 @@ class Init(Case):
         self.assertNotIn("machine =", conf)
         self.assertTrue(c.has(".config/depot/exclude.txt"))
         self.assertIn("connected", c("init"))       # still unlocked
+        saved = c.home / ".config/depot/passphrase"
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        self.assertFalse((self.base / "key").exists())
         c("pull", "document")
         self.assertTrue(c.has("document/letter.txt"))
         self.assertIn("disconnect", c("init", "--repository", "/x", code=1))
@@ -75,13 +78,33 @@ class Init(Case):
         self.assertIn("nothing was removed", c("disconnect", "-n"))
         c("disconnect", code=5)
         c("disconnect", "--yes")
-        self.assertFalse((self.base / "key").exists())
+        self.assertFalse(saved.exists())
         self.assertFalse(c.has(".cache/depot"))
         self.assertTrue(c.has("document/letter.txt"))
         self.assertIn("run 'depot init'", c("status", code=1))
         self.assertIn("not connected", c("disconnect", "--yes"))
         c(*args)
         self.assertIn("letter", c("find", "letter"))
+
+    def test_lock(self):
+        c = self.fresh("c")
+        self.types("test passphrase, not real")
+        c("init", "--headless", "--repository", str(self.repo))
+        saved = c.home / ".config/depot/passphrase"
+        c("master", "--yes")
+        c("backup", "--yes")
+        self.assertNotIn(".config/depot/passphrase", c.remote())
+        c("pull", "--delete", "--yes")
+        self.assertTrue(saved.exists())
+        self.assertIn("4 hours", c("unlock", "--headless", "--hours", "4"))
+        self.assertFalse(saved.exists())        # in memory only from now on
+        self.assertTrue((self.base / "key").exists())
+        c("refresh")
+        self.assertIn("locked", c("lock"))
+        self.assertIn("depot unlock", c("refresh", code=4))
+        self.assertIn("saved in", c("unlock", "--headless"))
+        saved.write_text("an old one")
+        self.assertIn("type the passphrase again", c("refresh", code=1))
 
     def test_saved_files(self):
         c, kit = self.fresh("c"), self.base / "kit"
@@ -111,6 +134,7 @@ esac
         sudo.chmod(0o755)
         shutil.copy(sudo, bare / "apt-get")
         c.env["PATH"] = str(bare)
+        c.write(".config/depot/config.toml", "unlock_hours = 4\n")
         args = ("init", "--headless", "--repository", str(self.repo))
         # keyutils does not arrive, but that is no reason to give up.
         self.assertIn("--no-install", c(*args, code=1))
@@ -204,31 +228,21 @@ class Install(Case):
                                            ".local/bin/depot",
                                            ".claude/skills/depot"))])
 
-    def test_reminder(self):
-        log, mark = self.base / "log", ".local/state/depot/reminded"
-
-        def shown():
-            self.a("remind")
-            return len(log.read_text().splitlines()) if log.exists() else 0
-        self.a.program("notify-send", "exit 1")
-        self.a("remind")
-        self.assertFalse(self.a.has(mark))      # not shown, tries again
-        self.a.program("notify-send", f"echo $* >> {log}")
-        self.assertEqual(shown(), 1)
-        self.assertIn("No backup yet", log.read_text())
-        self.assertIn("-u critical", log.read_text())
-        self.assertEqual(shown(), 1)            # not again on the next day
-        week = time.time() - 7 * 86400
-        os.utime(self.a.home / mark, (week, week))
-        self.assertEqual(shown(), 2)
-        os.utime(self.a.home / mark, (week, week))
+    def test_due(self):
         config = self.a.home / ".config/depot/config.toml"
+        state = self.a.home / ".local/state/depot/state.json"
         text = config.read_text()
-        config.write_text(text + "remind_days = 0\n")
-        self.assertEqual(shown(), 2)
-        config.write_text(text)
+        self.assertEqual(self.a("due"), "no backup\n")
         self.backup()
-        self.assertEqual(shown(), 2)
+        self.assertEqual(self.a("due"), "")
+        known = json.loads(state.read_text())
+        known["last_backup"] -= 9 * 86400
+        state.write_text(json.dumps(known))
+        self.assertEqual(self.a("due"), "9 days\n")
+        config.write_text(text + 'key_expires = "2020-01-01"\n')
+        self.assertEqual(self.a("due"), "9 days, storage key has expired\n")
+        config.write_text(text + "remind_days = 0\n")
+        self.assertEqual(self.a("due"), "")
 
 
 if __name__ == "__main__":

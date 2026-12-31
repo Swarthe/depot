@@ -2,7 +2,6 @@
 
 Encrypted remote copy of the home folder, with one master laptop at a time.
 
-    depot unlock              type the passphrase, cached for 4 hours
     depot backup              save everything, deletions included
     depot status              last backup, offloaded folders
     depot status --skipped    large items that are not backed up
@@ -20,7 +19,9 @@ Encrypted remote copy of the home folder, with one master laptop at a time.
     depot system apply        apply what is safe, list the rest
     depot system ignore PATH  treat a file or package:NAME as hardware
     depot system save --root  record root-only files; run it now and then
-    depot lock                forget the passphrase
+    depot due                 days since the backup, if it is overdue
+    depot lock                forget the passphrase on this device
+    depot unlock              type it again
 
 Plain `rm` followed by `backup` deletes remotely as well; history keeps the
 file for up to 12 months. Use `offload` to free space.
@@ -44,14 +45,13 @@ its instructions in `AGENTS.md`. By hand:
 
 ```sh
 git clone https://github.com/Swarthe/depot
-depot/install.sh        # copies depot to ~/.local/lib, adds a reminder
+depot/install.sh        # copies depot to ~/.local/lib
 depot init
 ```
 
 The clone can be deleted afterwards. To update, pull or clone again and repeat
 `install.sh`. `install.sh --link` runs depot from the clone instead, for working
-on depot itself. The reminder is a desktop notification after a week without a
-backup, and weekly from then on; `remind_days` in the settings changes that.
+on depot itself.
 
 It needs Python 3.11 or newer. `depot init` installs restic, asks for the
 address and the storage key, finds out whether a backup exists there, and
@@ -68,8 +68,8 @@ storage, turn on versioning and see `contrib/s3/` for a bucket policy and an
 expiry rule that keep a stolen daily key from erasing the history.
 
 Everything works on Arch Linux. Elsewhere depot says what it cannot do: system
-settings need Arch, caching the passphrase needs the Linux keyring, and approval
-needs PAM's `unix_chkpwd`. Other systems are untested.
+settings need Arch, keeping the passphrase in memory only needs the Linux
+keyring, and approval needs PAM's `unix_chkpwd`. Other systems are untested.
 
 ## Passwords and approval
 
@@ -77,8 +77,14 @@ needs PAM's `unix_chkpwd`. Other systems are untested.
 instead, using whichever of pinentry, zenity, kdialog or Python's Tk works; if
 none does, use a terminal.
 
-The backup passphrase is typed into `depot unlock` and stays in the kernel
-keyring for a few hours. Until then, any program running as you can read it.
+`depot init` saves the backup passphrase in `~/.config/depot/passphrase`, next
+to the storage key, so that backups never ask for it. Any program running as you
+can read both, and with them the whole backup, including files that are no
+longer on this device. So can whoever takes the device, unless its disk is
+encrypted. The file is not backed up: keep the passphrase elsewhere too.
+
+To keep it in memory only, set `unlock_hours` to a number of hours and run
+`depot lock`, then `depot unlock` whenever it is needed.
 
 These need your login password each time, and `--yes` does not replace it:
 
@@ -104,6 +110,17 @@ then. System changes need `sudo`, and the storage key cannot erase replaced or
 deleted versions, which stay for 90 days (`docs/recovery.md`). Two things weaken
 them: a face scan that is enough for `sudo`, and an administrator login of `scw`
 on the laptop.
+
+## Overdue backups
+
+`depot due` prints a short text, such as `9 days`, once the last backup is older
+than `remind_days`, or if the storage key expires within 30 days, and otherwise
+nothing. It works offline and locked, so a status bar can run it. For polybar:
+
+    [module/backup]
+    type = custom/script
+    exec = ~/.local/bin/depot due
+    interval = 600
 
 ## With an AI agent
 

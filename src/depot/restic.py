@@ -16,7 +16,7 @@ from depot import config, session
 from depot.config import CONFIG, HOME, RULES, DepotError, Options
 
 HOST = "depot"
-LOCKED = 11     # restic's exit code for a locked repository
+LOCKED, WRONG = 11, 12      # restic: repository locked, wrong passphrase
 # Cannot change the repository or local files; the rest needs approval.
 HARMLESS = ("cat", "check", "diff", "dump", "find", "help", "list", "ls",
             "mount", "snapshots", "stats", "version")
@@ -137,7 +137,9 @@ class Restic:
         if out.returncode not in ok:
             detail = "" if show else out.stderr.decode(errors="replace")
             hint = ("\nif no other depot is running, use: depot restic "
-                    "unlock --remove-all" if out.returncode == LOCKED else "")
+                    "unlock --remove-all" if out.returncode == LOCKED else
+                    "\nrun 'depot unlock' to type the passphrase again"
+                    if out.returncode == WRONG else "")
             raise DepotError(f"restic {args[0]} failed (exit "
                              f"{out.returncode}) {detail}".strip() + hint)
         return out

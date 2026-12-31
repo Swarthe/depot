@@ -12,7 +12,7 @@ user's own advice.
 | Task | Command |
 |---|---|
 | Connect elsewhere | `depot disconnect`, then `init` |
-| Unlock | `depot unlock --headless`: the user types into a window |
+| Unlock, if "locked" | `depot unlock --headless`: the user types into a window |
 | Find a file | `depot find WORD...`; `remote`: not on this laptop, `partly`: a folder with some files missing, see `--remote` |
 | Browse, sizes | `depot ls [PATH]`, one level, with the total size of each folder |
 | Fetch | `depot pull PATH` |
@@ -46,9 +46,10 @@ the login password if programs have to be installed. Say so before you run it.
 
 ## Rules
 
-- Never ask for, read, print or pass on the passphrase, the login password or
-  `~/.config/depot/credentials`. `init --headless` asks for keys in windows. To
-  replace the storage key: `disconnect`, then `init` with the address.
+- Never ask for, read, print or pass on the passphrase, the login password, or
+  `passphrase` and `credentials` in `~/.config/depot`. `init --headless` asks
+  for keys in windows. To replace the storage key: `disconnect`, then `init`
+  with the address.
 - `status`, `find`, `ls`, `backup` and plain `pull PATH` need no preview. Before
   `offload`, `pull --delete`, `master` or `disconnect`, run it with `-n` and
   tell the user what it would do.
@@ -75,8 +76,8 @@ the login password if programs have to be installed. Say so before you run it.
 
 ## Practical
 
-- depot needs the network, the kernel keyring and write access to `~/.config`,
-  `~/.cache` and `~/.local`, so it does not work inside a command sandbox.
+- depot needs the network and write access to `~/.config`, `~/.cache` and
+  `~/.local`, so it does not work inside a command sandbox.
 - Run `backup`, `offload`, large `pull`s, `system apply` and `batch` in the
   background, without a time limit or polling. They can take hours. The first
   three are safe to interrupt and repeat. After a cut, look at the warnings of

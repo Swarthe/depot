@@ -7,6 +7,8 @@ import subprocess
 from functools import cache
 from pathlib import Path
 
+from depot import config
+
 PACMAN = Path("/var/lib/pacman/local")
 
 
@@ -43,11 +45,16 @@ def password_check():
     return shutil.which("unix_chkpwd", path=path)
 
 
+def timed():
+    """Whether the passphrase is to be kept for some hours only."""
+    return bool(config.settings()["unlock_hours"])
+
+
 def missing():
     """Packages to install before depot is of any use, or of full use."""
     found = [] if shutil.which("restic") else ["restic"]
-    if platform.system() == "Linux" and not termux() and not (
-            shutil.which("keyctl")):
+    if timed() and platform.system() == "Linux" and not termux() and (
+            not shutil.which("keyctl")):
         found.append("keyutils")
     return found
 
@@ -72,13 +79,11 @@ def limits():
     if not arch():
         found.append("system settings are not recorded, compared or applied; "
                      "that needs Arch Linux")
-    if not keyring():
-        found.append("the passphrase cannot be kept for a while, so every "
-                     "command that needs it asks")
+    if timed() and not keyring():
+        found.append("the passphrase cannot be kept for some hours, so every "
+                     "command that needs it asks; 'unlock_hours = 0' saves it")
     if not password_check():
         found.append("what needs your login password is refused: tidy, "
                      "release, offload --drop-skipped and changes through "
                      "'depot restic'")
-    if not shutil.which("systemctl"):
-        found.append("no reminder about overdue backups")
     return found

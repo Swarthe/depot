@@ -10,9 +10,9 @@ from pathlib import Path
 
 from depot import config, consent, host, index, session, ui
 from depot.config import CACHE, CONFIG, HOME, ROOT, STATE, DepotError
-from depot.restic import HOST, Restic, own_folder
+from depot.restic import HOST, WRONG, Restic, own_folder
 
-NO_BACKUP, WRONG = 10, 12       # exit codes of restic
+NO_BACKUP = 10      # exit code of restic
 OLDEST = (0, 17)
 RELEASES = "https://github.com/restic/restic/releases/latest"
 PERSONAL = ("exclude.txt", "system.txt", "notes.md")
@@ -72,8 +72,7 @@ def keep_old(text):
 
 
 def write(name, text):
-    config.save(CONFIG / name, text.encode())
-    (CONFIG / name).chmod(0o600)
+    config.save(CONFIG / name, text.encode(), 0o600)
 
 
 def prepare(yes, sparing):
@@ -248,8 +247,7 @@ def disconnect(yes):
                "elsewhere if you need it again.", yes)
     if ui.dry("nothing was removed"):
         return
-    if host.keyring():
-        session.lock()
+    session.lock()
     write("config.toml", with_address(
         (CONFIG / "config.toml").read_text(), ""))
     (CONFIG / "credentials").unlink(missing_ok=True)

@@ -27,9 +27,8 @@ DEFAULTS = {
     "repository": "",
     "machine": platform.node(),
     "limit_upload": 0,
-    "unlock_hours": 4,
+    "unlock_hours": 0,
     "remind_days": 7,
-    "remind_icon": "folder-backup",
     "seed": [],
     "extra": [],
     "models": [".local/share/llama.cpp"],
@@ -115,11 +114,13 @@ def read_state():
         return {}
 
 
-def save(path, data):
+def save(path, data, mode=0o666):
     """Write a file so that a power cut leaves the old or the new one."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as f:
+    tmp.unlink(missing_ok=True)     # it may have another mode
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode),
+              "wb") as f:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
