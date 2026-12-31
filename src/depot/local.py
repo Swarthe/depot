@@ -211,13 +211,20 @@ def move_back(rel, aside):
         raise DepotError(f"~/{rel} was created again meanwhile; the original "
                          f"is safe in {aside}")
     os.rename(aside, HOME / rel)
+    _drop_holder(aside)
 
 
-def remove(path):
-    if path.is_dir() and not path.is_symlink():
-        shutil.rmtree(path)
+def remove(aside):
+    if aside.is_dir() and not aside.is_symlink():
+        shutil.rmtree(aside)
     else:
-        path.unlink()
+        aside.unlink()
+    _drop_holder(aside)
+
+
+def _drop_holder(aside):
+    if aside.parent.parent == DATA / "clearing":
+        aside.parent.rmdir()
 
 
 def trash(rels):

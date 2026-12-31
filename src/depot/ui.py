@@ -117,7 +117,7 @@ def sudo_env():
     """With --headless, sudo asks in a window and git does not ask."""
     if not Options.headless:
         return dict(os.environ)
-    return os.environ | {"SUDO_ASKPASS": str(ROOT / "bin-askpass"),
+    return os.environ | {"SUDO_ASKPASS": str(ROOT / "bin/askpass"),
                          "GIT_TERMINAL_PROMPT": "0",
                          "GIT_SSH_COMMAND": "ssh -oBatchMode=yes"}
 

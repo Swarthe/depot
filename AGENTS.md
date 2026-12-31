@@ -4,6 +4,16 @@ Encrypted remote copy of the home folder: a thin Python wrapper around restic.
 Standard library only. The repository is public: keep names, addresses, IDs and
 personal rules in `~/.config/depot`, never here.
 
+## Using depot for someone
+
+The rest of this file is for changing depot itself. To set it up or use it:
+
+1. If `~/.local/bin/depot` does not exist, clone this repository to a folder
+   that will stay, such as `~/code/python/depot`, since the command is a link
+   into it, and run its `install.sh`.
+2. Run `~/.local/bin/depot guide` and follow it. It covers connecting, daily
+   use and what needs the user; `depot guide new-laptop` covers moving.
+
 ## State
 
 Ready for the first real upload. Next: a test restore on another laptop, then
@@ -11,8 +21,8 @@ phone backup over adb into a repository of its own.
 
 ## Layout
 
-- `bin-depot`: entry script, symlinked as `depot`; must run on a fresh Arch
-  with nothing but Python; `init` installs restic. `bin-askpass`: window for
+- `bin/depot`: entry script, symlinked as `depot`; must run on a fresh Arch
+  with nothing but Python; `init` installs restic. `bin/askpass`: window for
   sudo.
 - `src/depot/cli.py`: commands. `ops.py`: backup, offload, release, tidy.
   `fetch.py`: every kind of pull. `batch.py`: several commands, one approval.
@@ -28,10 +38,10 @@ phone backup over adb into a repository of its own.
 - `rules/exclude.txt`: what the backup skips. `rules/system.txt`: which system
   files are common, laptop-specific or risky. Files of the same name in
   `~/.config/depot` add to them. `notes.md` there is printed by `depot guide`.
-- `remote/`: templates for a bucket policy and version expiry
-- `docs/new-laptop.md`, `docs/recovery.md`
-- `install.sh`, `systemd/` (reminder), `contrib/skill/SKILL.md` (agent
-  instructions, also printed by `depot guide`; keep them short)
+- `contrib/s3/`: templates for a bucket policy and version expiry
+- `docs/new-laptop.md`, `docs/recovery.md`, `docs/config.example.toml`
+- `install.sh`, `contrib/systemd/` (reminder), `contrib/skill/SKILL.md`
+  (agent instructions, also printed by `depot guide`; keep them short)
 - `tests/run.sh`: end-to-end tests; needs `restic` in PATH
 
 ## Design

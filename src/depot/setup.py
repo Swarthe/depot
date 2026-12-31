@@ -109,7 +109,7 @@ def settings(args):
     if args.source and not path.exists():
         raise DepotError(f"there is no config.toml in {folder}")
     text = (path if path.exists()
-            else ROOT / "config.example.toml").read_text()
+            else ROOT / "docs/config.example.toml").read_text()
     known = tomllib.loads(text).get("repository", "")
     current = config.repository()
     address = args.repository or known

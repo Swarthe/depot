@@ -3,16 +3,17 @@ name: depot
 description: Find, fetch, back up or clear the user's personal files with depot, their encrypted remote copy of the home folder, and move system settings between laptops. Use when a file is missing locally, when they ask to back up, sync, restore an old version, free disk space, or set up a new laptop.
 ---
 
-Start with `depot status --json`. `depot COMMAND --help` lists options. Work
-from names, sizes and dates; do not open personal files unless asked.
+Start with `depot status --json`; if it says "not connected", see "Connecting"
+below. `depot COMMAND --help` lists options. Work from names, sizes and dates;
+do not open personal files unless asked. If the shell does not find `depot`, use
+`~/.local/bin/depot`.
 
 | Task | Command |
 |---|---|
-| Not connected | ask where the backup is, then `depot init --headless --repository ADDRESS`; add `--new` only if the user has no backup yet |
 | Connect elsewhere | `depot disconnect`, then `init` |
 | Unlock | `depot unlock --headless`: the user types into a window |
 | Find a file | `depot find WORD...`; `remote`: not on this laptop, `partly`: a folder with some files missing, see `--remote` |
-| Browse | `depot ls PATH` |
+| Browse, sizes | `depot ls [PATH]`, one level, with the total size of each folder |
 | Fetch | `depot pull PATH` |
 | Old version | `depot pull PATH --at YYYY-MM-DD`, lands in `~/restored` |
 | Save everything | `depot backup` |
@@ -27,6 +28,19 @@ from names, sizes and dates; do not open personal files unless asked.
 `find`, `ls`, `status` and `system diff` take `--json`; use it to process the
 result in a script, since plain text is shorter to read.
 
+## Connecting
+
+Ask the user which of these they have, then run it, first with `-n`:
+
+- a folder with `config.toml` and `credentials`, saved from their password
+  manager: `depot init --headless --from DIR`. Do not open `credentials`;
+  offer to delete the folder afterwards.
+- only the address: `depot init --headless --repository ADDRESS`
+- no backup yet: the second one with `--new`, and an address where it should go
+
+Windows then ask the user for the storage key, if needed, and the passphrase.
+Say so before you run it. `depot disconnect` undoes it.
+
 ## Rules
 
 - Never ask for, read, print or pass on the passphrase, the login password or
@@ -35,7 +49,8 @@ result in a script, since plain text is shorter to read.
   `offload`, `pull --delete`, `master` or `disconnect`, run it with `-n` and
   tell the user what it would do.
 - Exit code 5 means that the last step was not done and the user has to agree to
-  what was printed. Repeat with `--yes` only if they do.
+  what was printed. Repeat with `--yes` only if they do. If they already agreed
+  to the preview, add `--yes` at once.
 - Exit code 4 with "locked": run `depot unlock --headless`. With "not approved"
   or a cancelled window: stop and ask.
 - Use `--force` only with explicit agreement.

@@ -126,17 +126,15 @@ def held(restic, src):
     return out
 
 
-def remote_only(src):
-    """Offloaded paths of which some files are not here."""
+def offloaded(src):
+    """Offloaded paths, and how many of their files are not here."""
     out = []
     for root in sorted(src.offloaded()):
         files = {p for s in src.offloads if root in s.roots
                  for p, e in listing(None, s).items()
                  if e.type != "dir" and within(p, root)}
         missing = sum(local.look(p) is None for p in files)
-        if missing:
-            out.append({"path": root, "files": len(files),
-                        "missing": missing})
+        out.append({"path": root, "files": len(files), "missing": missing})
     return out
 
 

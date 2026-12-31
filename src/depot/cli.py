@@ -104,7 +104,7 @@ def emit(found, known, args):
         return
     for r in rows:
         mark = "/" if r["type"] == "dir" else ""
-        amount = "" if mark else ui.size(r["size"])
+        amount = "" if mark and not r["size"] else ui.size(r["size"])
         print(f"{r['where']:<7}{amount:>10}  {r['modified']}  "
               f"{r['path']}{mark}")
 
@@ -127,10 +127,13 @@ def cmd_find(args):
 def cmd_ls(args):
     rel = local.relative(args.path or HOME)
     prefix = rel + "/" if rel else ""
-    known = entries()
-    found = [known[p] for p in sorted(
-        p for p in known if p.startswith(prefix) and p != rel
-        and "/" not in p[len(prefix):])]
+    known, sizes = entries(), {}
+    for path, e in known.items():
+        if path.startswith(prefix) and path != rel:
+            top = prefix + path[len(prefix):].partition("/")[0]
+            sizes[top] = sizes.get(top, 0) + (e.size if e.type != "dir" else 0)
+    found = [known[p]._replace(size=sizes[p])
+             for p in sorted(sizes) if p in known]
     if not found:
         raise DepotError(f"nothing in the backup under ~/{rel}")
     emit(found, known, args)
@@ -163,7 +166,7 @@ def cmd_status(args):
         info |= {"master": state.get("base") == src.home.key,
                  "latest_backup": f"{src.home.time:%F %H:%M}",
                  "latest_from": src.home.machine,
-                 "offloaded": index.remote_only(src)}
+                 "offloaded": index.offloaded(src)}
     info["warnings"] += [f"{ui.size(b)} in {p}, delete it when not needed"
                          for p, b in local.leftovers().items()]
     if args.json:
@@ -190,7 +193,7 @@ def show_skipped(src, state):
     big = [(b, p) for b, p in sizes if b > 50 * 10**6]
     print("largest items not in the latest backup:")
     ui.show([f"{ui.size(b):>10}  {'' if p in known else 'NEW '}{p}"
-             for b, p in big], 40)
+             for b, p in big] or ["none over 50 MB"], 40)
     if not Options.dry_run:
         config.write_state(skipped=[p for _, p in big])
 
@@ -409,6 +412,7 @@ def main(argv=None):
     try:
         return args.func(args) or 0
     except DepotError as e:
+        sys.stdout.flush()      # what it refers to comes first
         print(f"depot: {e}", file=sys.stderr)
         return e.code
     except OSError as e:

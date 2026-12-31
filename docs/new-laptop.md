@@ -2,6 +2,12 @@
 
 Needs the recovery kit from `recovery.md`. The old laptop is optional.
 
+Agents: add `--headless` to `init`, `unlock`, `system save` and `system apply`,
+and call `~/.local/bin/depot` if `depot` is not found. Leave to the user what
+only they can do: step 1, saving the kit, typing into windows, logging out, and
+testing logins. Tell them before each window opens. Where no window can open,
+such as on a console, they run that command themselves.
+
 ## 0. Old laptop, last time
 
     depot unlock --hours 24
@@ -46,9 +52,8 @@ and the storage key.
 
 Programs, services and folders should exist before the settings that use them.
 
-    sudo pacman -Syu
     depot system diff
-    depot system apply
+    depot system apply --upgrade
 
 `apply` shows its plan, asks for your login password once, works in dependency
 order and can be repeated. It enables `[multilib]` for Steam, installs packages,
@@ -56,8 +61,8 @@ builds `paru`, copies files in `/etc` and `/usr/local`, sets the login shell and
 groups, and creates `/opt/steam`. Replaced files are kept in
 `~/.local/share/depot/replaced`.
 
-It does not upgrade the system, hence the first command. Skipping it can lead to
-missing downloads or mismatched libraries.
+`--upgrade` runs `pacman -Syu` first. Without it, downloads can be missing or
+libraries mismatched, unless the system is already up to date.
 
 What it lists under "needs you" is not touched:
 
@@ -87,8 +92,9 @@ AI models to download again, and `opt.txt` what was in `/opt`.
 
 ## 5. Files
 
-Log out of the desktop first and work from a console, so that running programs
-do not overwrite their restored settings.
+Run `depot unlock --hours 24` again if needed, then log out of the desktop and
+work from a console, so that running programs do not overwrite their restored
+settings.
 
 Everything, if it fits:
 

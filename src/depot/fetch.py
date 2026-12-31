@@ -98,6 +98,7 @@ def pull(restic, rel, with_offloaded=False, yes=False):
     if ui.dry("nothing was fetched or moved"):
         return
     deliver(restic, chosen, HOME, older)
+    print(f"in place: ~/{rel}")
     if src.home and not rel:
         # Not everything here is current, so ask before the next backup.
         config.write_state(ask=True)

@@ -1,5 +1,6 @@
 """Operations that move data between the laptop and the repository."""
 
+import shlex
 import time
 from datetime import date, datetime, timedelta, timezone
 
@@ -96,6 +97,7 @@ def report_growth(before, after):
 def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
             force=False):
     local.removable(rel, force)
+    note_absent(restic, rel)
     if Options.dry_run:
         preview_offload(restic, rel, everything, drop_skipped, yes)
         return
@@ -143,6 +145,26 @@ def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
     local.remove(aside)
     index.refresh(restic)
     print(f"cleared ~/{rel}; get it back with: depot pull '{HOME / rel}'")
+
+
+def note_absent(restic, rel):
+    """Point out files that only the latest backup has: this offload does not
+    keep them, and the next backup records them as deleted."""
+    src = index.refresh(restic)
+    if not src.home:
+        return
+    kept = index.held(restic, src)
+    absent = [e for p, e in index.listing(restic, src.home).items()
+              if e.type != "dir" and within(p, rel) and p not in kept
+              and local.look(p) is None]
+    if absent:
+        print(f"note: {len(absent)} more files "
+              f"({ui.size(sum(e.size for e in absent))}) of ~/{rel} are in "
+              "the latest backup but not on this laptop, and this does not "
+              "keep them for good:")
+        ui.show([e.path for e in absent])
+        print("to keep them too, first run: depot offload --remote "
+              f"{shlex.quote(str(HOME / rel))}")
 
 
 def approve_loss(rel, paths):

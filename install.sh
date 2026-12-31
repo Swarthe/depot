@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")"
 
 mkdir -p "$HOME/.local/bin"
-ln -sfn "$PWD/bin-depot" "$HOME/.local/bin/depot"
+ln -sfn "$PWD/bin/depot" "$HOME/.local/bin/depot"
 for agent in "$HOME/.claude" "$HOME/.codex"; do
     if [ -d "$agent" ]; then
         mkdir -p "$agent/skills"
@@ -15,7 +15,7 @@ done
 if command -v systemctl >/dev/null; then
     units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
     mkdir -p "$units"
-    cp systemd/depot-remind.service systemd/depot-remind.timer "$units/"
+    cp contrib/systemd/depot-remind.* "$units/"
     systemctl --user daemon-reload &&
         systemctl --user enable --now depot-remind.timer ||
         echo "no reminder: systemd is not running for this user"

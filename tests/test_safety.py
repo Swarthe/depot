@@ -55,6 +55,19 @@ exit $code
         self.assertIn("node_modules", self.a.windows.read_text())
         self.assertFalse(self.a.has("code/app"))
 
+    def test_files_only_in_the_backup_are_pointed_out(self):
+        self.backup()
+        b = Laptop(self.base, "b", self.repo)
+        b("pull", "video/project/raw.mov")
+        for args in (("-n",), ("--yes",)):
+            out = b("offload", "video/project", *args)
+            self.assertIn("note: 1 more", out)
+            self.assertIn("offload --remote", out)
+        self.assertIn("warnings:          none", b("status"))
+        b("offload", "--remote", "video/project")
+        b("pull", "video/project/raw.mov")
+        self.assertNotIn("note:", b("offload", "video/project", "-n"))
+
     def test_partly_fetched_is_still_listed(self):
         self.a("offload", "video/project", "--yes")
         self.a("pull", "video/project/cut")

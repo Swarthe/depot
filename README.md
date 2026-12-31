@@ -38,7 +38,9 @@ never emptied; `depot status` shows its size. It never touches this laptop's own
 
 ## Install
 
-Needs Python 3.11 or newer; `init` installs restic.
+With an AI agent: "Set up depot from https://github.com/Swarthe/depot", and say
+where your saved `config.toml` and `credentials` are, if you have them. It finds
+its instructions in `AGENTS.md`. By hand:
 
 ```sh
 git clone https://github.com/Swarthe/depot
@@ -46,9 +48,10 @@ depot/install.sh        # links into ~/.local/bin, adds a daily reminder
 depot init
 ```
 
-`depot init` asks for the address and the storage key, finds out whether a
-backup exists there, and connects to it or offers to create one. From an
-existing backup it takes over your settings and rules. It can be repeated.
+It needs Python 3.11 or newer. `depot init` installs restic, asks for the
+address and the storage key, finds out whether a backup exists there, and
+connects to it or offers to create one. From an existing backup it takes over
+your settings and rules. It can be repeated.
 
     depot init --repository s3:https://HOST/BUCKET/laptop
     depot init --from DIR     saved config.toml and credentials
@@ -56,8 +59,8 @@ existing backup it takes over your settings and rules. It can be repeated.
     depot disconnect          forget the backup and its keys on this device
 
 Any restic repository works, such as a folder. For Scaleway or another S3
-storage, turn on versioning and see `remote/` for a bucket policy and an expiry
-rule that keep a stolen daily key from erasing the history.
+storage, turn on versioning and see `contrib/s3/` for a bucket policy and an
+expiry rule that keep a stolen daily key from erasing the history.
 
 Everything works on Arch Linux. Elsewhere depot says what it cannot do: system
 settings need Arch, caching the passphrase needs the Linux keyring, and approval
@@ -146,3 +149,7 @@ tries them one by one and goes on without those that fail.
 - `rules/exclude.txt`: what is not backed up; add your own rules in
   `~/.config/depot/exclude.txt`
 - `rules/system.txt`: which system files are shared, risky or hardware-specific
+
+## Licence
+
+Apache License 2.0, see `LICENSE`.
