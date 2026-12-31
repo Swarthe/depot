@@ -1,0 +1,78 @@
+"""What this system is, and which parts of depot work on it."""
+
+import os
+import platform
+import shutil
+from pathlib import Path
+
+PACMAN = Path("/var/lib/pacman/local")
+
+
+def termux():
+    return "com.termux" in os.environ.get("PREFIX", "")
+
+
+def arch():
+    return bool(shutil.which("pacman")) and PACMAN.is_dir()
+
+
+def name():
+    if termux():
+        return "Android (Termux)"
+    if platform.system() == "Darwin":
+        return f"macOS {platform.mac_ver()[0]}"
+    try:
+        return platform.freedesktop_os_release()["PRETTY_NAME"]
+    except (OSError, KeyError):
+        return platform.system()
+
+
+def keyring():
+    """Whether the kernel can hold the passphrase for a few hours."""
+    return bool(shutil.which("keyctl"))
+
+
+def password_check():
+    """The program that checks the login password, or None."""
+    path = os.environ.get("PATH", os.defpath) + ":/usr/sbin:/sbin"
+    return shutil.which("unix_chkpwd", path=path)
+
+
+def missing():
+    """Packages to install before depot is of any use, or of full use."""
+    found = [] if shutil.which("restic") else ["restic"]
+    if platform.system() == "Linux" and not termux() and not keyring():
+        found.append("keyutils")
+    return found
+
+
+def installer():
+    """The command that installs packages, and whether it needs root."""
+    if termux():
+        return ["pkg", "install", "-y"], False
+    if platform.system() == "Darwin":
+        return (["brew", "install"] if shutil.which("brew") else None), False
+    for command in (["pacman", "-S", "--needed", "--noconfirm"],
+                    ["apt-get", "install", "-y"], ["dnf", "install", "-y"],
+                    ["zypper", "--non-interactive", "install"]):
+        if shutil.which(command[0]):
+            return command, True
+    return None, False
+
+
+def limits():
+    """What does not work here."""
+    found = []
+    if not arch():
+        found.append("system settings are not recorded, compared or applied; "
+                     "that needs Arch Linux")
+    if not keyring():
+        found.append("the passphrase cannot be kept for a while, so every "
+                     "command that needs it asks")
+    if not password_check():
+        found.append("what needs your login password is refused: tidy, "
+                     "release, offload --drop-skipped and changes through "
+                     "'depot restic'")
+    if not shutil.which("systemctl"):
+        found.append("no daily reminder about overdue backups")
+    return found

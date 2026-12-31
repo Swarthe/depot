@@ -1,0 +1,112 @@
+# Class and pattern for altered system files and packages.
+# The first match decides; anything unmatched is 'common'.
+#   skip      not recorded
+#   list      only named in not-copied.txt
+#   machine   recorded, specific to one laptop; never reported or applied
+#   review    recorded and reported, never applied
+# Own additions go in ~/.config/depot/system.txt ('depot system ignore').
+
+skip     /etc/.updated
+skip     /etc/adjtime
+skip     /etc/ca-certificates/*
+skip     /etc/ssl/*
+skip     /etc/group*
+skip     /etc/gshadow*
+skip     /etc/passwd*
+skip     /etc/shadow*
+skip     /etc/subuid*
+skip     /etc/subgid*
+skip     /etc/ld.so.cache
+skip     /etc/localtime
+skip     /etc/machine-id
+skip     /etc/os-release
+skip     /etc/pacman.d/gnupg/*
+skip     /etc/pacman.d/mirrorlist
+skip     /etc/resolv.conf
+skip     /etc/texmf/*
+skip     /etc/tpm2-tss/*
+skip     /etc/xml/*
+skip     *.pacnew
+skip     *.pacsave
+skip     *-old
+
+# Generated on every system
+skip     *.cache
+skip     */ls-R
+skip     /etc/.pwd.lock
+skip     /usr/lib/luarocks/*
+skip     /usr/lib/signal-desktop/*
+skip     /usr/lib/udev/hwdb.bin
+skip     /usr/share/glib-2.0/schemas/gschemas.compiled
+skip     */__pycache__/*
+skip     /usr/lib/ghc-*
+skip     /usr/lib/locale/*
+skip     /usr/lib/modules/*
+skip     /usr/share/.mono/*
+skip     /usr/share/fonts/*/.uuid
+skip     /usr/share/fonts/*/fonts.dir
+skip     /usr/share/fonts/*/fonts.scale
+skip     /usr/share/gdb/*
+skip     /usr/share/info/dir
+skip     /usr/share/mime/*
+
+list     /usr/lib/jvm/*
+list     /usr/share/icons/*
+
+machine  /etc/X11/xorg.conf.d/*edp*
+machine  /etc/X11/xorg.conf.d/*amd*
+machine  /etc/X11/xorg.conf.d/*gpu*
+machine  /etc/X11/xorg.conf.d/*intel*
+machine  /etc/X11/xorg.conf.d/*nvidia*
+machine  /etc/asusd/*
+machine  /etc/conf.d/lm_sensors
+machine  /etc/crypttab*
+machine  /etc/fstab
+machine  /etc/hostname
+machine  /etc/kernel/cmdline*
+machine  /etc/mkinitcpio*
+machine  /etc/modprobe.d/*
+machine  /etc/nvme/*
+machine  /etc/supergfxd.conf
+machine  /etc/systemd/system/*ifplugd@*
+machine  /etc/systemd/system/*nvidia*
+machine  /etc/systemd/system/*supergfxd*
+machine  /etc/systemd/system/*switcheroo*
+
+review   /etc/pam.d/*
+review   /etc/sudoers*
+review   /etc/pacman.conf
+review   /etc/default/grub
+review   /etc/initcpio/*
+review   /etc/nsswitch.conf
+review   /etc/security/*
+# The disk passphrase is typed with this keyboard layout
+review   /etc/vconsole.conf
+review   /etc/systemd/sleep.conf
+review   /usr/lib/security/*
+review   /etc/pacman.d/hooks/*boot*
+# Two network managers at once break the network
+review   /etc/systemd/system/*NetworkManager*
+review   /etc/systemd/system/*dhcpcd*
+review   /etc/systemd/system/*iwd*
+review   /etc/systemd/system/*network1*
+review   /etc/systemd/system/*networkd*
+review   /etc/systemd/system/*resolve*
+review   /etc/systemd/system/*wpa_supplicant*
+
+machine  package:*-ucode
+machine  package:*-cuda*
+machine  package:asusctl
+machine  package:broadcom-wl*
+machine  package:cuda*
+machine  package:intel-media-driver
+machine  package:libva-*-driver
+machine  package:linux-firmware-*
+machine  package:linux-g14*
+machine  package:nvidia*
+machine  package:rocm*
+machine  package:rog-control-center
+machine  package:supergfxctl
+machine  package:switcheroo-control
+machine  package:vulkan-*
+machine  package:xf86-video-*

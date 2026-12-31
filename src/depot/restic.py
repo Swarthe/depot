@@ -1,0 +1,180 @@
+"""Thin interface to the restic binary."""
+
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from datetime import date, datetime
+from functools import cached_property
+from urllib.parse import quote, unquote
+
+from depot import config, session
+from depot.config import CONFIG, HOME, RULES, DepotError, Options
+
+HOST = "depot"
+LOCKED = 11     # restic's exit code for a locked repository
+# Cannot change the repository or local files; the rest needs approval.
+HARMLESS = ("cat", "check", "diff", "dump", "find", "help", "list", "ls",
+            "mount", "snapshots", "stats", "version")
+READ_ONLY = ("cat", "check", "ls", "restore", "snapshots")
+
+
+def rule_args():
+    """What to skip: depot's rules and the user's own."""
+    files = [RULES / "exclude.txt", CONFIG / "exclude.txt"]
+    return [x for f in files if f.exists()
+            for x in ("--exclude-file", str(f))] + [
+        "--exclude-caches", "--exclude-if-present", ".nobackup"]
+
+
+@dataclass
+class Snapshot:
+    id: str
+    key: str        # stable when tags change, unlike id
+    time: datetime
+    tags: list
+
+    @property
+    def roots(self):
+        """Offloaded paths, relative to home, that this snapshot keeps."""
+        return [unquote(t[3:], errors="surrogateescape")
+                for t in self.tags if t.startswith("at=")]
+
+    def _tag(self, name):
+        return next((t[len(name) + 1:] for t in self.tags
+                     if t.startswith(name + "=")), None)
+
+    @property
+    def machine(self):
+        return self._tag("machine") or "unknown"
+
+    @property
+    def laptop(self):
+        return self._tag("laptop")
+
+    @property
+    def released(self):
+        return date.fromisoformat(self._tag("on") or f"{self.time:%F}")
+
+
+def root_tag(rel):
+    return "at=" + quote(os.fsencode(rel))
+
+
+def escape(rel):
+    """Quote a relative path for use as an anchored restic pattern."""
+    return "/" + re.sub(r"([\\*?\[\]])", r"\\\1", rel)
+
+
+class Restic:
+    def __init__(self, cfg, password=None, keys=None):
+        self.cfg = cfg
+        self.keys = keys
+        self.password = password
+        self._snapshots = None      # until a command may change them
+
+    @cached_property
+    def env(self):
+        """Read once, so that a long run outlives 'unlock' and a restore of
+        the settings."""
+        env = os.environ | (config.credentials() if self.keys is None
+                            else self.keys)
+        if self.password is None:
+            self.password = session.passphrase()
+        env["RESTIC_REPOSITORY"] = self.cfg["repository"]
+        if not sys.stdout.isatty():
+            env.setdefault("RESTIC_PROGRESS_FPS", "0.0083")  # every 2 min
+        return env
+
+    def _call(self, cmd, show, timeout=None):
+        # The passphrase goes through a pipe, not the environment.
+        env, pipe = self.env, None
+        if self.password is not None:
+            pipe, end = os.pipe()
+            os.write(end, self.password.encode())
+            os.close(end)
+            env = env | {"RESTIC_PASSWORD_FILE": f"/dev/fd/{pipe}"}
+            env.pop("RESTIC_PASSWORD", None)
+        try:
+            return subprocess.run(
+                cmd, env=env, cwd=HOME, timeout=timeout,
+                pass_fds=(pipe,) if pipe else (),
+                stdout=None if show else subprocess.PIPE,
+                stderr=None if show else subprocess.PIPE)
+        except FileNotFoundError:
+            raise DepotError("restic is not installed; 'depot init' can "
+                             "do it") from None
+        except subprocess.TimeoutExpired:
+            raise DepotError(f"no answer from {self.cfg['repository']}; "
+                             "check the network and the address") from None
+        finally:
+            if pipe:
+                os.close(pipe)
+
+    def run(self, *args, show=False, ok=(0,), timeout=None):
+        if args and args[0] not in READ_ONLY:
+            self._snapshots = None
+        cmd = ["restic"]
+        if self.cfg["limit_upload"]:
+            cmd += ["--limit-upload", str(self.cfg["limit_upload"])]
+        sys.stdout.flush()
+        out = self._call([*cmd, *args], show, timeout)
+        if out.returncode == LOCKED and LOCKED not in ok:
+            # Only removes locks whose process is gone, e.g. after a cut.
+            self._call(["restic", "unlock"], False)
+            out = self._call([*cmd, "--retry-lock", "2m", *args], show)
+        if out.returncode not in ok:
+            detail = "" if show else out.stderr.decode(errors="replace")
+            hint = ("\nif no other depot is running, use: depot restic "
+                    "unlock --remove-all" if out.returncode == LOCKED else "")
+            raise DepotError(f"restic {args[0]} failed (exit "
+                             f"{out.returncode}) {detail}".strip() + hint)
+        return out
+
+    def json_lines(self, *args, ok=(0,)):
+        """Parsed one by one: a listing of the home folder is large."""
+        out = self.run(*args, "--json", ok=ok)
+        return (json.loads(x) for x in io.BytesIO(out.stdout) if x.strip())
+
+    def snapshots(self, tag):
+        """Snapshots with this tag, oldest first."""
+        if self._snapshots is None:
+            found = next(self.json_lines("snapshots", "--host", HOST), None)
+            snaps = [Snapshot(s["id"], s.get("original") or s["id"],
+                              datetime.fromisoformat(s["time"]),
+                              s.get("tags") or []) for s in found or []]
+            self._snapshots = sorted(snaps, key=lambda s: s.time)
+        return [s for s in self._snapshots if tag in s.tags]
+
+    def backup(self, rel, *tags, rules=True):
+        """Back up a path; returns the snapshot and whether all was read."""
+        args = ["backup", "--host", HOST, "--tag", ",".join(tags)]
+        if Options.dry_run:
+            args.append("--dry-run")
+        out = self.run(*args, *(rule_args() if rules else []),
+                       f"./{rel}" if rel else ".", show=True, ok=(0, 3))
+        snap = None if Options.dry_run else self.snapshots(tags[0])[-1]
+        return snap, out.returncode == 0
+
+    def would_include(self, rel, like=None):
+        """Local paths under rel that the exclusion rules let through.
+
+        Only the names matter, so files that look the same in the snapshot
+        'like' are not read.
+        """
+        known = (["--parent", like.id, "--ignore-inode", "--ignore-ctime"]
+                 if like else [])
+        lines = self.json_lines("backup", "--dry-run", "-vv", "--host", HOST,
+                                *known, *rule_args(),
+                                f"./{rel}" if rel else ".",
+                                ok=(0, 3))
+        return {x["item"].strip("/") for x in lines
+                if x.get("message_type") == "verbose_status"
+                and x.get("item")}
+
+    def retag(self, snap, *args):
+        if not Options.dry_run:
+            self.run("tag", *args, snap.id)

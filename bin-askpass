@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+# Password window for sudo when depot runs with --headless.
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
+from depot.config import Options
+from depot.ui import secret
+
+Options.headless = True
+print(secret("sudo password, for depot"))

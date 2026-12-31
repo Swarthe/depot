@@ -1,0 +1,419 @@
+import argparse
+import json
+import shlex
+import subprocess
+import sys
+import time
+from datetime import date
+
+from depot import (apply, batch, config, consent, fetch, host, index, local,
+                   ops, plan, session, setup, system, ui)
+from depot.config import HOME, DepotError, Options
+from depot.restic import HARMLESS, Restic
+
+
+def connect():
+    return Restic(config.load())
+
+
+def cmd_init(args):
+    setup.init(args)
+
+
+def cmd_disconnect(args):
+    setup.disconnect(args.yes)
+
+
+def cmd_unlock(args):
+    cfg = config.load()
+    if ui.dry("the passphrase would be checked and cached"):
+        return
+    if not host.keyring():
+        print("the passphrase cannot be kept on this system; every command "
+              "that needs it asks")
+        return
+    passphrase = ui.secret("Backup passphrase")
+    Restic(cfg, passphrase).run("cat", "config")
+    hours = args.hours or cfg["unlock_hours"]
+    session.store(passphrase, hours)
+    print(f"unlocked for {hours:g} hours")
+
+
+def cmd_lock(args):
+    if ui.dry("the cached passphrase would be forgotten"):
+        return
+    print("locked" if session.lock() else "was already locked")
+
+
+def cmd_backup(args):
+    return 0 if ops.backup(connect(), args.yes) else 3
+
+
+def cmd_offload(args):
+    rel = local.relative(args.path)
+    if args.remote:
+        ops.offload_remote(connect(), rel)
+    else:
+        ops.offload(connect(), rel, args.yes, args.everything,
+                    args.drop_skipped, args.force)
+
+
+def cmd_release(args):
+    ops.release(connect(), local.relative(args.path))
+
+
+def cmd_pull(args):
+    restic, rel = connect(), local.relative(args.path or HOME)
+    if args.at:
+        fetch.pull_dated(restic, rel, args.at, args.to)
+    elif args.delete:
+        fetch.pull_exact(restic, rel, args.yes)
+    else:
+        fetch.pull(restic, rel, args.with_offloaded, args.yes)
+
+
+def cmd_refresh(args):
+    index.refresh(connect())
+
+
+def entries():
+    """Merged index; works offline and locked once cached."""
+    return index.merged(None, index.cached())
+
+
+def row(e):
+    where = "remote" if local.look(e.path) is None else "local"
+    return {"path": e.path, "type": e.type, "size": e.size,
+            "modified": time.strftime("%F", time.localtime(e.mtime / 1e9)),
+            "where": where}
+
+
+def emit(found, known, args):
+    more, found = len(found) - args.limit, found[:args.limit]
+    # Folders that are here, but not with all their files.
+    partly = set() if all(e.type != "dir" for e in found) else (
+        local.folders_of(p for p in known if local.look(p) is None))
+    rows = [row(e) for e in found]
+    for r in rows:
+        if r["where"] == "local" and r["path"] in partly:
+            r["where"] = "partly"
+    if more > 0:
+        print(f"{more} more; raise --limit", file=sys.stderr)
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False))
+        return
+    for r in rows:
+        mark = "/" if r["type"] == "dir" else ""
+        amount = "" if mark else ui.size(r["size"])
+        print(f"{r['where']:<7}{amount:>10}  {r['modified']}  "
+              f"{r['path']}{mark}")
+
+
+def cmd_find(args):
+    words = [w.lower() for w in args.words]
+
+    def hit(path):
+        return all(w in path.lower() for w in words)
+
+    known = entries()
+    hits = {p: known[p] for p in sorted(filter(hit, known))
+            if not (args.remote and local.look(p))}
+    # A folder that is listed stands for everything in it.
+    found = [e for p, e in hits.items()
+             if args.all or p.rpartition("/")[0] not in hits]
+    emit(found, known, args)
+
+
+def cmd_ls(args):
+    rel = local.relative(args.path or HOME)
+    prefix = rel + "/" if rel else ""
+    known = entries()
+    found = [known[p] for p in sorted(
+        p for p in known if p.startswith(prefix) and p != rel
+        and "/" not in p[len(prefix):])]
+    if not found:
+        raise DepotError(f"nothing in the backup under ~/{rel}")
+    emit(found, known, args)
+
+
+def key_warning(cfg):
+    if not cfg["key_expires"]:
+        return None
+    days = (date.fromisoformat(str(cfg["key_expires"])) - date.today()).days
+    if days > 30:
+        return None
+    return (f"The Scaleway key expires in {days} days" if days >= 0
+            else "The Scaleway key has expired")
+
+
+def cmd_status(args):
+    state, warning = config.read_state(), key_warning(config.load())
+    last = state.get("last_backup")
+    info = {"unlocked": session.unlocked(),
+            "days_since_backup":
+                round((time.time() - last) / 86400, 1) if last else None,
+            "master": None, "latest_backup": None, "latest_from": None,
+            "offloaded": [], "warnings": [warning] if warning else []}
+    try:
+        src = index.cached()
+    except DepotError as e:
+        src = None
+        info["warnings"].append(str(e))
+    if src and src.home:
+        info |= {"master": state.get("base") == src.home.key,
+                 "latest_backup": f"{src.home.time:%F %H:%M}",
+                 "latest_from": src.home.machine,
+                 "offloaded": index.remote_only(src)}
+    info["warnings"] += [f"{ui.size(b)} in {p}, delete it when not needed"
+                         for p, b in local.leftovers().items()]
+    if args.json:
+        print(json.dumps(info, ensure_ascii=False))
+        return
+    info["offloaded"] = [f"{x['path']} ({x['missing']} of {x['files']} "
+                         "files not here)" for x in info["offloaded"]]
+    for key, value in info.items():
+        text = (", ".join(value) or "none" if isinstance(value, list)
+                else {True: "yes", False: "no", None: "none yet"}.get(
+                    value, value) if not isinstance(value, float) else value)
+        print(f"{key.replace('_', ' ') + ':':<19}{text}")
+    if args.skipped and src and src.home:
+        show_skipped(src, state)
+
+
+def show_skipped(src, state):
+    """Largest local folders that the latest backup does not contain."""
+    held = index.listing(None, src.home)
+    absent, _ = local.compare("", held)
+    sizes = sorted(((local.tree_size(HOME / p), p) for p in absent),
+                   reverse=True)
+    known = set(state.get("skipped", []))
+    big = [(b, p) for b, p in sizes if b > 50 * 10**6]
+    print("largest items not in the latest backup:")
+    ui.show([f"{ui.size(b):>10}  {'' if p in known else 'NEW '}{p}"
+             for b, p in big], 40)
+    if not Options.dry_run:
+        config.write_state(skipped=[p for _, p in big])
+
+
+def cmd_master(args):
+    ops.master(connect(), args.yes)
+
+
+def cmd_tidy(args):
+    ops.tidy(connect())
+
+
+def cmd_check(args):
+    extra = [f"--read-data-subset={args.read}"] if args.read else []
+    connect().run("check", *extra, show=True)
+
+
+def cmd_system(args):
+    if not host.arch():
+        raise DepotError("'depot system' works on Arch Linux only; this is "
+                         f"{host.name()}, nothing was changed")
+    machine = config.load()["machine"]
+    if args.action == "ignore":
+        if not args.items:
+            raise DepotError("give a path or package:NAME to ignore")
+        for item in args.items:
+            apply.ignore(item)
+        return
+    if args.action == "save":
+        if args.root:
+            consent.approve("read root-only settings, such as sudo rules and "
+                            "network passwords, into the backup", root=True)
+        if ui.dry(f"would record in {system.BASE / machine}"):
+            return
+        system.capture(machine)
+        if args.root:
+            system.capture_root(machine)
+        print("recorded in", system.BASE / machine)
+        return
+    source = args.source or system.recorded(machine)
+    extra = config.load()["extra"]
+    if not args.json:
+        print("compared with the record of", source)
+    if args.action == "apply":
+        apply.apply(source, machine, args.items, extra, args.upgrade,
+                    args.yes)
+        return
+    only = plan.targets(args.items)
+    if source == machine:
+        found = plan.make_plan(source, None, only)
+    else:
+        with system.current() as here:
+            found = plan.make_plan(source, here, only, extra)
+    if args.json:
+        data = plan.as_json(found) | {"record": str(system.BASE / source)}
+        print(json.dumps(data, ensure_ascii=False))
+    else:
+        plan.show(found, system.BASE / source)
+
+
+def cmd_restic(args):
+    if args.args[:1] == ["--"]:     # needed before options of restic
+        del args.args[0]
+    command = "restic " + shlex.join(args.args)
+    writes = any(a.startswith(("--target", "-t")) for a in args.args)
+    if args.args and (args.args[0] not in HARMLESS or writes):
+        consent.approve(f"run directly: {command}")
+    if ui.dry(f"would run {command}"):
+        return 0
+    return connect().run(*args.args, show=True, ok=range(256)).returncode
+
+
+def cmd_guide(args):
+    if not args.topic:
+        text = (config.ROOT / "contrib/skill/SKILL.md").read_text()
+        print(text.split("---\n", 2)[2].strip())
+        return
+    topics = {p.stem: p for p in (config.ROOT / "docs").glob("*.md")}
+    if args.topic not in topics:
+        raise DepotError("topics: " + ", ".join(sorted(topics)))
+    print(topics[args.topic].read_text().strip())
+    own = config.CONFIG / "notes.md"
+    if own.exists():
+        print(f"\n# The user's own notes ({own})\n\n"
+              + own.read_text().strip())
+
+
+def cmd_batch(args):
+    return batch.run(args.commands or sys.stdin.read().splitlines(),
+                     parser(), args.yes)
+
+
+def cmd_remind(args):
+    if not config.repository():
+        return
+    cfg, last = config.load(), config.read_state().get("last_backup", 0)
+    days = (time.time() - last) / 86400
+    if days > cfg["remind_days"]:
+        notify(f"Last backup {days:.0f} days ago" if last
+               else "No backup yet")
+    if key_warning(cfg):
+        notify(key_warning(cfg))
+
+
+def notify(text):
+    if ui.dry(text):
+        return
+    try:
+        subprocess.run(["notify-send", "depot", text])
+    except FileNotFoundError:
+        print(text)
+
+
+def parser():
+    p = argparse.ArgumentParser(
+        prog="depot",
+        description="Encrypted remote copy of the home folder",
+        epilog="AI agents: run 'depot guide' first. Exit codes: 0 done, "
+               "1 failed, 2 wrong usage, 3 some files unreadable, 4 locked "
+               "or not approved, 5 needs --yes")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    def add(name, func, text, *flags):
+        s = sub.add_parser(name, help=text, description=text)
+        s.add_argument("-n", "--dry-run", action="store_true",
+                       help="show what would happen, change nothing")
+        s.add_argument("--headless", action="store_true",
+                       help="ask for passwords in a window")
+        s.set_defaults(func=func)
+        for flag, about in flags:
+            s.add_argument(flag, action="store_true", help=about)
+        return s
+
+    yes = ("--yes", "confirm without asking")
+    as_json = ("--json", "machine-readable output")
+    s = add("init", cmd_init, "connect to a backup, or create one; installs "
+            "restic if it is missing", yes,
+            ("--new", "create a backup, there is none yet"),
+            ("--no-install", "go on without optional programs"))
+    s.add_argument("--repository", metavar="ADDRESS",
+                   help="a folder or s3:https://HOST/BUCKET/FOLDER")
+    s.add_argument("--from", dest="source", metavar="DIR",
+                   help="folder with a saved config.toml and credentials")
+    s.add_argument("--key-id", help="ID of the storage key; the secret part "
+                   "is asked for")
+    add("disconnect", cmd_disconnect, "forget the backup and its keys on this "
+        "device; the backup stays", yes)
+    s = add("unlock", cmd_unlock, "cache the passphrase for a few hours")
+    s.add_argument("--hours", type=float)
+    add("lock", cmd_lock, "forget the cached passphrase")
+    add("backup", cmd_backup, "save the home folder, deletions included", yes)
+    s = add("pull", cmd_pull, "fetch a path from the backup", yes,
+            ("--delete", "match the latest backup exactly"),
+            ("--with-offloaded", "also fetch offloaded folders below it"))
+    s.add_argument("path", nargs="?")
+    s.add_argument("--at", metavar="YYYY-MM-DD", help="version of this day")
+    s.add_argument("--to", metavar="DIR", help="target folder for --at")
+    s = add("offload", cmd_offload, "clear a path but keep it remotely", yes,
+            ("--everything", "upload files the rules would skip too"),
+            ("--drop-skipped", "delete skipped files without a copy"),
+            ("--remote", "keep a path that is only in the latest backup"),
+            ("--force", "allow settings folders and depot itself"))
+    s.add_argument("path")
+    s = add("release", cmd_release, "stop keeping an offloaded path")
+    s.add_argument("path")
+    s = add("find", cmd_find, "search names, offline too", as_json,
+            ("--remote", "only what is not on this laptop"),
+            ("--all", "also list what is inside matching folders"))
+    s.add_argument("words", nargs="+")
+    s.add_argument("--limit", type=int, default=100)
+    s = add("ls", cmd_ls, "list a folder as backed up", as_json)
+    s.add_argument("path", nargs="?")
+    s.add_argument("--limit", type=int, default=200)
+    add("status", cmd_status, "show backup state", as_json,
+        ("--skipped", "also list large items not backed up"))
+    add("refresh", cmd_refresh, "update the local index")
+    add("master", cmd_master, "make this laptop the master", yes)
+    add("tidy", cmd_tidy, "expire old history")
+    s = add("check", cmd_check, "verify the repository")
+    s.add_argument("--read", metavar="5%", help="share of data to download")
+    s = add("system", cmd_system, "record, compare or apply system changes",
+            yes, as_json,
+            ("--upgrade", "upgrade the whole system during apply"))
+    s.add_argument("action", choices=["save", "diff", "apply", "ignore"])
+    s.add_argument("items", nargs="*", metavar="ITEM",
+                   help="path, package, 'shell' or 'groups'; * is a "
+                        "wildcard. Named items are applied whatever their "
+                        "class.")
+    s.add_argument("--from", dest="source", metavar="MACHINE")
+    s.add_argument("--root", action="store_true",
+                   help="also save root-only files, through sudo")
+    s = add("restic", cmd_restic, "run restic with depot's settings")
+    s.add_argument("args", nargs=argparse.REMAINDER)
+    s = add("batch", cmd_batch, "preview several commands, ask once for all "
+            "of them, then run them in order", yes)
+    s.add_argument("commands", nargs="*", metavar="'COMMAND ARG...'",
+                   help="one quoted argument each; lines from stdin if none")
+    s = add("guide", cmd_guide, "instructions for AI agents; read this first")
+    s.add_argument("topic", nargs="?", help="new-laptop or recovery")
+    add("remind", cmd_remind, "notify if the last backup is old")
+    return p
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    # File names need not be valid UTF-8.
+    sys.stdout.reconfigure(errors="backslashreplace")
+    sys.stderr.reconfigure(errors="backslashreplace")
+    Options.dry_run = getattr(args, "dry_run", False)
+    Options.headless = getattr(args, "headless", False)
+    if Options.headless and args.command in (
+            "init", "system", "batch"):
+        code = consent.private_terminal()
+        if code is not None:
+            return code
+    try:
+        return args.func(args) or 0
+    except DepotError as e:
+        print(f"depot: {e}", file=sys.stderr)
+        return e.code
+    except OSError as e:
+        print(f"depot: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("depot: interrupted", file=sys.stderr)
+        return 130

@@ -1,0 +1,30 @@
+# Settings of depot. 'depot init' copies this to ~/.config/depot/config.toml;
+# unset keys use the defaults shown here. The storage key is in 'credentials'
+# next to it: AWS_ACCESS_KEY_ID=..., AWS_SECRET_ACCESS_KEY=... and
+# AWS_DEFAULT_REGION=..., one per line. What to skip besides rules/exclude.txt
+# goes in 'exclude.txt', and advice for agents in 'notes.md'.
+
+# Any restic repository, such as s3:https://HOST/BUCKET/FOLDER or a folder.
+repository = ""
+
+# Name of this laptop in the system records; the hostname if unset.
+# machine = "name"
+
+# Upload limit in KiB/s, 0 for none.
+limit_upload = 0
+unlock_hours = 4
+remind_days = 3
+
+# First upload: these folders go before the full backup.
+seed = []
+# Personal data outside home, copied in before each backup; * is a wildcard.
+extra = []
+# Folders of AI models, relative to home, of which only the names are recorded.
+models = [".local/share/llama.cpp"]
+# Expiry date of the storage key, for a warning 30 days ahead.
+key_expires = ""
+
+# History that 'depot tidy' keeps.
+keep_daily = 7
+keep_weekly = 4
+keep_monthly = 12

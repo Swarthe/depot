@@ -1,0 +1,154 @@
+# What the backup skips. Everything else in the home folder is included.
+# restic patterns: $HOME is expanded, ! re-includes, ** spans folders.
+# To skip one folder without a rule, put an empty .nobackup file in it. Own rules
+# go in ~/.config/depot/exclude.txt.
+
+# depot's own local data
+$HOME/.local/state/depot
+$HOME/.local/share/depot/trash
+$HOME/.local/share/depot/clearing
+$HOME/.local/share/depot/incoming
+$HOME/.local/share/depot/system/.*.old
+.*.depot-clearing
+.*.depot-part
+$HOME/restored
+
+# Caches, logs, crash reports
+$HOME/.cache
+$HOME/.config/**/*Cache*
+$HOME/.config/**/*cache*
+$HOME/.config/**/logs
+$HOME/.config/**/Crash*
+$HOME/.local/share/**/*Cache*
+$HOME/.local/share/**/http-cache
+$HOME/.local/share/**/logs
+$HOME/.local/share/Trash
+$HOME/.local/share/xorg
+$HOME/.local/state/xorg
+$HOME/.config/.wrangler/logs
+$HOME/.nv
+$HOME/.pulse-cookie
+$HOME/.Xauthority
+$HOME/.wget-hsts
+
+# Rebuildable project folders
+node_modules
+.venv
+.venv-*
+venv
+__pycache__
+.lake
+.gradle
+.next
+.open-next
+.turbo
+.expo
+.cxx
+Pods
+dist-newstyle
+.mypy_cache
+.pytest_cache
+.ruff_cache
+
+# Toolchains and package stores
+$HOME/.android
+$HOME/.cmake
+$HOME/.dotnet
+$HOME/.elan
+$HOME/.npm
+$HOME/.nuget
+$HOME/.platformio
+$HOME/.playwright
+$HOME/.texlive
+$HOME/.local/opt
+$HOME/.local/share/NuGet
+$HOME/.local/share/android-sdk
+$HOME/.local/share/cabal
+$HOME/.local/share/cargo/git
+$HOME/.local/share/cargo/registry
+$HOME/.local/share/containers
+$HOME/.local/share/ghcup
+$HOME/.local/share/spotify-launcher
+$HOME/.local/share/uv
+$HOME/.local/state/cabal
+$HOME/.config/google-chrome-for-testing
+$HOME/.config/google-chrome-for-testing-headless
+$HOME/.config/playwright-mcp
+
+# AI models (their names are recorded by 'depot system save')
+$HOME/.EasyOCR
+$HOME/.keras
+$HOME/.local/share/.u2net
+$HOME/.local/share/llama.cpp
+
+# Games: installed files only, saves stay in
+$HOME/.minecraft/assets
+$HOME/.minecraft/bin
+$HOME/.minecraft/downloads
+$HOME/.minecraft/launcher
+$HOME/.minecraft/libraries
+$HOME/.minecraft/logs
+$HOME/.minecraft/runtime
+$HOME/.minecraft/versions
+$HOME/.minecraft/webcache*
+$HOME/.paradoxlauncher
+$HOME/.steam*
+$HOME/.local/share/Steam/steamapps/common
+$HOME/.local/share/Steam/steamapps/shadercache
+$HOME/.local/share/Paradox Interactive/launcher-v2
+
+# Histories
+$HOME/.python_history
+$HOME/.local/share/fish/fish_history
+$HOME/.local/share/recently-used.xbel
+$HOME/.local/share/iwctl/history
+$HOME/.config/gthumb/history.xbel
+$HOME/.mozilla/firefox/*/places.sqlite*
+$HOME/.config/mozilla/firefox/*/places.sqlite*
+$HOME/.mozilla/firefox/*/favicons.sqlite*
+$HOME/.config/mozilla/firefox/*/favicons.sqlite*
+$HOME/.mozilla/firefox/*/formhistory.sqlite*
+$HOME/.config/mozilla/firefox/*/formhistory.sqlite*
+$HOME/.mozilla/firefox/*/sessionstore*
+$HOME/.config/mozilla/firefox/*/sessionstore*
+
+# Login sessions that renew themselves: sign in again instead
+$HOME/.mozilla/firefox/*/cookies.sqlite*
+$HOME/.config/mozilla/firefox/*/cookies.sqlite*
+$HOME/.mozilla/firefox/*/storage
+$HOME/.config/mozilla/firefox/*/storage
+$HOME/.config/Signal
+$HOME/.config/discord
+$HOME/.config/spotify
+$HOME/.local/share/TelegramDesktop
+$HOME/.codex/auth.json
+$HOME/.claude/.credentials.json
+
+# Claude and Codex: keep settings, skills and memory
+$HOME/.claude/projects/*/*
+!$HOME/.claude/projects/*/memory
+$HOME/.claude*/backups
+$HOME/.claude*/cache
+$HOME/.claude*/daemon
+$HOME/.claude*/debug
+$HOME/.claude*/file-history
+$HOME/.claude*/history.jsonl
+$HOME/.claude*/jobs
+$HOME/.claude*/paste-cache
+$HOME/.claude*/sessions
+$HOME/.claude*/shell-snapshots
+$HOME/.claude*/telemetry
+$HOME/.codex/.tmp
+$HOME/.codex/cache
+$HOME/.codex/history.jsonl
+$HOME/.codex/logs*
+$HOME/.codex/packages
+$HOME/.codex/sessions
+$HOME/.codex/thread_history*
+
+# Steam saves copied from /opt: without caches and temporary files
+$HOME/.local/share/depot/extra/**/Temp
+$HOME/.local/share/depot/extra/**/INetCache
+$HOME/.local/share/depot/extra/**/*Cache*
+$HOME/.local/share/depot/extra/**/*cache*
+$HOME/.local/share/depot/system/.*.new

@@ -1,0 +1,11 @@
+{
+    "Rules": [
+        {
+            "ID": "expire-replaced-versions",
+            "Status": "Enabled",
+            "Filter": {"Prefix": ""},
+            "NoncurrentVersionExpiration": {"NoncurrentDays": 90},
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 7}
+        }
+    ]
+}
