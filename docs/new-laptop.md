@@ -131,7 +131,7 @@ save is kept aside. Steam Cloud already restores many of them.
 
 ## 6. Finish
 
-- Sign in again where the backup leaves out the login, such as the browser,
+- Sign in again where the backup leaves out the login, such as in some websites,
   chat programs and AI agents.
 - `chmod 700 ~/.ssh ~/.config/gnupg`, then test `ssh` and a signed commit.
 - Open some documents, then `depot backup` and `depot check --read 5%`.

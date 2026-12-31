@@ -18,11 +18,12 @@ class Rules(Case):
                 ".claude/projects/p/memory/MEMORY.md", ".claude/CLAUDE.md",
                 ".local/share/keepass/passwords.kdbx",
                 ".local/share/pass/data.pass", ".config/fish/config.fish",
-                ".local/share/fish/fish_history"]
+                ".local/share/fish/fish_history",
+                ".claude/projects/p/s.jsonl", ".codex/sessions/2027/r.jsonl",
+                ".mozilla/firefox/x/cookies.sqlite"]
         skip = ["code/app/node_modules/m/i.js", "code/app/.venv/bin/python",
                 ".cache/big", ".local/share/llama.cpp/m.gguf",
-                ".minecraft/assets/a", ".claude/projects/p/s.jsonl",
-                ".claude/projects/p/s/subagents/t.jsonl",
+                ".minecraft/assets/a", ".codex/auth.json",
                 ".claude/.credentials.json", ".android/avd/disk.img",
                 "data/huge.bin", "iso [1]/arch.iso", ".keras/m.h5",
                 "code/rust/target/debug/bin",

@@ -97,11 +97,11 @@ $HOME/.local/share/Steam/steamapps/common
 $HOME/.local/share/Steam/steamapps/shadercache
 $HOME/.local/share/Paradox Interactive/launcher-v2
 
-# Login sessions that renew themselves: sign in again instead
-$HOME/.mozilla/firefox/*/cookies.sqlite*
-$HOME/.config/mozilla/firefox/*/cookies.sqlite*
+# What websites store, mostly caches
 $HOME/.mozilla/firefox/*/storage
 $HOME/.config/mozilla/firefox/*/storage
+
+# Logins that renew themselves, so that a copy stops working: sign in again
 $HOME/.config/Signal
 $HOME/.config/discord
 $HOME/.config/spotify
@@ -109,27 +109,17 @@ $HOME/.local/share/TelegramDesktop
 $HOME/.codex/auth.json
 $HOME/.claude/.credentials.json
 
-# Claude and Codex: keep settings, skills and memory
-$HOME/.claude/projects/*/*
-!$HOME/.claude/projects/*/memory
-$HOME/.claude*/backups
+# Claude and Codex: only what they create again
 $HOME/.claude*/cache
 $HOME/.claude*/daemon
 $HOME/.claude*/debug
-$HOME/.claude*/file-history
-$HOME/.claude*/history.jsonl
-$HOME/.claude*/jobs
-$HOME/.claude*/paste-cache
 $HOME/.claude*/sessions
 $HOME/.claude*/shell-snapshots
 $HOME/.claude*/telemetry
 $HOME/.codex/.tmp
 $HOME/.codex/cache
-$HOME/.codex/history.jsonl
 $HOME/.codex/logs*
 $HOME/.codex/packages
-$HOME/.codex/sessions
-$HOME/.codex/thread_history*
 
 # Steam saves copied from /opt: without caches and temporary files
 $HOME/.local/share/depot/extra/**/Temp
