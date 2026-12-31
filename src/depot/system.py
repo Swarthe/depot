@@ -149,12 +149,26 @@ def _record(dest):
             if p.is_file()])
 
 
+def _root_names(machine):
+    path = BASE / machine / "unreadable.txt"
+    listed = path.read_text().splitlines() if path.exists() else []
+    return sorted({n for n in listed if n.startswith("/etc/")} | {*ROOT_ONLY})
+
+
+def root_state(machine):
+    """What shows without root whether the root-only files have changed."""
+    found = {}
+    for name in _root_names(machine):
+        with contextlib.suppress(OSError):
+            st = os.lstat(name)
+            found[name] = [st.st_mtime_ns, st.st_size]
+    return found
+
+
 def capture_root(machine):
     """Add the root-only files, read through sudo."""
     dest = BASE / machine
-    listed = (dest / "unreadable.txt").read_text().splitlines()
-    names = [n.lstrip("/") for n in listed if n.startswith("/etc/")]
-    names += [n.lstrip("/") for n in ROOT_ONLY if n not in listed]
+    names = [n.lstrip("/") for n in _root_names(machine)]
     out = ui.sudo("tar", "-C", "/", "--ignore-failed-read", "-cf", "-",
                   *names, stdout=subprocess.PIPE)
     new = dest / ".root.new"
@@ -188,7 +202,7 @@ def _mirror(source, target):
     try:
         items = list(os.scandir(source))
     except OSError as e:
-        print(f"warning: not copied, any earlier copy is kept: {e}")
+        ui.say(f"warning: not copied, any earlier copy is kept: {e}")
         return
     target.mkdir(parents=True, exist_ok=True)
     for item in items:
@@ -211,7 +225,7 @@ def _mirror(source, target):
         try:
             shutil.copy2(item.path, new, follow_symlinks=False)
         except OSError as e:
-            print(f"warning: not copied, any earlier copy is kept: {e}")
+            ui.say(f"warning: not copied, any earlier copy is kept: {e}")
             continue
         if copy.is_dir() and not copy.is_symlink():
             shutil.rmtree(copy)

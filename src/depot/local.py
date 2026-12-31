@@ -7,6 +7,7 @@ import stat
 import time
 from pathlib import Path
 
+from depot import ui
 from depot.config import (CONFIG, DATA, HOME, ROOT, DepotError, Options,
                           lock, save)
 
@@ -237,8 +238,8 @@ def put_back(rel):
         if aside := dict(interrupted()).get(rel):
             (HOME / rel).parent.mkdir(parents=True, exist_ok=True)
             move_back(rel, aside)
-            print(f"put back ~/{rel}, which an interrupted offload had set "
-                  "aside")
+            ui.say(f"put back ~/{rel}, which an interrupted offload had set "
+                   "aside")
 
 
 def move_back(rel, aside):

@@ -42,7 +42,19 @@ class System(Case):
         real = {"PATH": f"{fake}:{os.environ['PATH']}"}
         real["PATH"] = f"{self.a.fake}:{real['PATH']}"
         (self.a.fake / "pacman").unlink()
-        self.a.approved("system", "save", "--root", env=real)
+
+        def windows():
+            return len(self.a.windows.read_text().splitlines())
+        dry = self.a("backup", "-n", env=real)
+        self.assertIn("would ask for your login password", dry)
+        self.assertIn("not saved", self.a("backup", env=real))
+        self.a.approved("backup", env=real)
+        self.assertEqual(windows(), 1)
+        self.assertNotIn("not saved", self.a("backup", env=real))
+        state = self.a.home / ".local/state/depot/state.json"
+        state.write_text("{}")
+        self.a.approved("batch", "backup", "tidy", env=real)
+        self.assertEqual(windows(), 2)              # one for both
         base = self.a.home / ".local/share/depot/system"
         self.assertTrue((base / "a/root").is_dir())
         self.assertEqual((base / "a/root").stat().st_mode & 0o77, 0)
@@ -50,9 +62,13 @@ class System(Case):
         conf = self.a.home / ".config/depot/config.toml"
         self.assertTrue((base / "a/root/etc/hostname").exists())
         sudo.write_text("#!/bin/sh\nexit 1\n")
-        self.assertIn("earlier copy is kept",
-                      self.a.approved("system", "save", "--root", env=real,
-                                      code=1))
+        known = json.loads(state.read_text())
+        known["root_files"]["/etc/sudoers"] = [1, 1]    # changed since
+        state.write_text(json.dumps(known))
+        self.assertIn("copy is kept", self.a.approved("backup", env=real))
+        self.assertEqual(windows(), 3)
+        self.a.program("unix_chkpwd", "exit 7\n")
+        self.assertIn("asks again", self.a.approved("backup", env=real))
         self.assertTrue((base / "a/root/marker").exists())
         conf.write_text(conf.read_text().replace('"a"', '"b"'))
         self.a("system", "save", env=real)

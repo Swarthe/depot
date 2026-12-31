@@ -18,7 +18,6 @@ Encrypted remote copy of the home folder, with one master laptop at a time.
     depot system diff         compare with the other laptop's system
     depot system apply        apply what is safe, list the rest
     depot system ignore PATH  treat a file or package:NAME as hardware
-    depot system save --root  record root-only files; run it now and then
     depot due                 days since the backup, if it is overdue
     depot lock                forget the passphrase on this device
     depot unlock              type it again
@@ -88,7 +87,7 @@ To keep it in memory only, set `unlock_hours` to a number of hours and run
 
 These need your login password each time, and `--yes` does not replace it:
 
-- `system apply` and `system save --root`
+- `system apply`
 - `init`, if it installs programs
 - `tidy`, `release`, and `depot restic` with anything that can change the
   repository or local files
@@ -146,9 +145,13 @@ Exit codes:
 ## System changes
 
 Recorded at every backup by comparing `/etc` and `/usr` with pacman's own
-records. `/var` and the contents of `/opt` are not recorded. Folders outside
-home listed as `extra` in the settings, such as Steam saves, are copied to
-`~/.local/share/depot/extra` first.
+records. Files that only root can read, such as sudo rules, need your login
+password: `backup` asks for it at the start, only if they are new or have
+changed since they were last saved. Without it, the backup goes on and keeps the
+earlier copy. A file changed in place inside a protected folder goes unnoticed
+until something else in it changes. `/var` and the contents of `/opt` are not
+recorded. Folders outside home listed as `extra` in the settings, such as Steam
+saves, are copied to `~/.local/share/depot/extra` first.
 
 `system apply` works in dependency order: repositories, scripts and pacman
 hooks, packages, paru, AUR packages, configuration files, services, shell and

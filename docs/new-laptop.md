@@ -2,7 +2,7 @@
 
 Needs the recovery kit from `recovery.md`. The old laptop is optional.
 
-Agents: add `--headless` to `init`, `unlock`, `system save` and `system apply`,
+Agents: add `--headless` to `init`, `unlock`, `backup` and `system apply`,
 and call `~/.local/bin/depot` if `depot` is not found. Leave to the user what
 only they can do: step 1, saving the kit, typing into windows, logging out, and
 testing logins. Tell them before each window opens. Where no window can open,
@@ -10,7 +10,6 @@ such as on a console, they run that command themselves.
 
 ## 0. Old laptop, last time
 
-    depot system save --root
     depot backup
     depot status --skipped
 

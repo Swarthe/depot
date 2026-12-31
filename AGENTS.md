@@ -31,10 +31,10 @@ phone backup over adb into a repository of its own.
   the kernel keyring. `system.py`: record of changes to stock Arch, and copies
   of `extra` folders outside home. `packages.py`: scan against pacman's mtree
   records. `plan.py`: compares with another laptop's record. `apply.py`: carries
-  out the safe part, in the order given in `run()`. `ui.py`: prompts, windows,
-  sudo. `consent.py`: approval with the login password. `setup.py`: `init` and
-  `disconnect`. `host.py`: what this system can do; ask it instead of testing
-  for programs elsewhere.
+  out the safe part, in the order given in `run()`. `ui.py`: messages, prompts,
+  windows, sudo. `consent.py`: approval with the login password. `setup.py`:
+  `init` and `disconnect`. `host.py`: what this system can do; ask it instead of
+  testing for programs elsewhere.
 - `rules/exclude.txt`: what the backup skips. `rules/system.txt`: which system
   files are common, laptop-specific or risky. Files of the same name in
   `~/.config/depot` add to them. `notes.md` there is the user's advice for
@@ -70,7 +70,7 @@ phone backup over adb into a repository of its own.
 - Used mostly through agents, mainly Claude Code, but tied to none: every
   changing command has `--dry-run`, asks through `ui.confirm` (exit code 5), and
   never needs a terminal with `--headless`. Keep output short and say what to
-  run next.
+  run next, through `ui.say`: it wraps and colours on a terminal only.
 - Sized for 300,000 files and more: in loops over a listing use `local.look`,
   not `Path`, and keep restic calls few, since each unlocks the repository.
 - No hard limits where a warning will do; the user can override defaults.

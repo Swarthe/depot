@@ -17,7 +17,7 @@ user's own advice.
 | Browse, sizes | `depot ls [PATH]`, one level, with the total size of each folder |
 | Fetch | `depot pull PATH` |
 | Old version | `depot pull PATH --at YYYY-MM-DD`, lands in `~/restored` |
-| Save everything | `depot backup` |
+| Save everything | `depot backup --headless`: a window may ask for the login password, to save root-only system files; the user can cancel it and the backup goes on |
 | What is not backed up | `depot status --skipped`: items over 50 MB; the rules are in depot's `rules/exclude.txt` and `~/.config/depot/exclude.txt` |
 | Free space | `depot offload PATH`, never `rm` |
 | Match the other laptop | `depot pull --delete` |
@@ -59,9 +59,9 @@ the login password if programs have to be installed. Say so before you run it.
 - Exit code 4 with "locked": run `depot unlock --headless`. With "not approved"
   or a cancelled window: stop and ask.
 - Use `--force` only with explicit agreement.
-- `system apply`, `system save --root`, `tidy`, `release`, `--drop-skipped` and
-  changing `depot restic` commands need the user's login password. Add
-  `--headless`: a window shows the list and they type it. `--yes` does not help.
+- `system apply`, `tidy`, `release`, `--drop-skipped` and changing `depot
+  restic` commands need the user's login password. Add `--headless`: a window
+  shows the list and they type it. `--yes` does not help.
 - Keep prompts few. Put everything that needs approval into one `batch`, such as
   `depot batch --headless 'pull video/x' 'release video/x' 'tidy'`. It previews
   all, asks once, runs in order and stops at the first failure. The password

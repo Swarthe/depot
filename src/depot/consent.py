@@ -19,19 +19,33 @@ from depot.config import DepotError, Locked, Options
 
 ROOM = 800          # bytes; pinentry breaks at about 1000
 WIDTH = 160         # characters per line in a window
+PROMPT = "Login password to approve"
+SKIP = "Login password, or nothing to skip"
 _parent = None      # process that started the private terminal
+_optional = set()   # titles of requests that can be skipped
+_sudo = None        # set to end the time in which sudo knows the password
 
 
-def approve(title, items=(), root=False, risky=()):
-    """Return once the user has approved this and all its items.
+def approve(title, items=(), root=False, risky=(), optional=False):
+    """Return once the user has approved this and all its items: True if they
+    were asked now, rather than for a whole batch.
 
-    'risky' are those items that must not be overlooked.
+    'risky' are those items that must not be overlooked. If 'optional', the
+    caller goes on without approval, so a batch does not ask for this alone.
     """
+    if optional:
+        _optional.add(title)
     request = (title, list(items), root, list(risky))
     if Options.requests is not None:
         Options.requests.append(request)
     elif not Options.dry_run and not _covered(title, items):
-        ask([request])
+        ask([request], prompt=SKIP if optional else PROMPT)
+        return True
+    return False
+
+
+def needed(requests):
+    return any(title not in _optional for title, *_ in requests)
 
 
 def _covered(title, items):
@@ -82,7 +96,7 @@ def _fit(lines, risky):
                               f"lines{warning}. Everything is in {path}"])
 
 
-def ask(requests, commands=(), questions=()):
+def ask(requests, commands=(), questions=(), prompt=PROMPT):
     """Show everything at once and take one password for all of it."""
     if not host.password_check():
         raise DepotError("this needs your login password, which cannot be "
@@ -91,7 +105,7 @@ def ask(requests, commands=(), questions=()):
     risky = [x for *_, more in requests for x in more]
     text = _fit(lines, risky) if Options.headless else "\n".join(lines)
     for _ in range(3):
-        word = ui.secret("Login password to approve", text)
+        word = ui.secret(prompt, text)
         if not word:
             break
         if _correct(word):
@@ -101,7 +115,7 @@ def ask(requests, commands=(), questions=()):
             if any(root for _, _, root, _ in requests):
                 _open_sudo(word)
             return
-        print("wrong password")
+        ui.say("wrong password")
     raise Locked("not approved, so this was not done")
 
 
@@ -114,23 +128,28 @@ def _correct(word):
 
 
 def _open_sudo(word):
-    """Let sudo remember the password until depot ends."""
+    """Let sudo remember the password until close_sudo() or depot ends."""
+    global _sudo
     if not os.getuid() or not shutil.which("sudo"):
         return
     subprocess.run(["sudo", "-S", "-p", "", "-v"], capture_output=True,
                    input=word.encode() + b"\n")
-    done = threading.Event()
+    done = _sudo = threading.Event()
 
     def renew():
         while not done.wait(60):
             subprocess.run(["sudo", "-n", "-v"], capture_output=True)
 
-    def close():
-        done.set()
-        subprocess.run(["sudo", "-k"], capture_output=True)
-
     threading.Thread(target=renew, daemon=True).start()
-    atexit.register(close)
+    atexit.register(close_sudo)
+
+
+def close_sudo():
+    global _sudo
+    if _sudo:
+        _sudo.set()
+        _sudo = None
+        subprocess.run(["sudo", "-k"], capture_output=True)
 
 
 def private_terminal():

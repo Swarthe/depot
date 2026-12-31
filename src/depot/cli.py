@@ -31,14 +31,14 @@ def cmd_unlock(args):
               + (f"kept for {hours:g} hours" if hours else "saved")):
         return
     if hours and not host.keyring():
-        print("the passphrase cannot be kept for some hours on this system; "
-              "'--hours 0' saves it")
+        ui.say("the passphrase cannot be kept for some hours on this system; "
+               "'--hours 0' saves it")
         return
     passphrase = ui.secret("Backup passphrase")
     Restic(cfg, passphrase).run("cat", "config")
     session.store(passphrase, hours)
-    print(f"unlocked for {hours:g} hours" if hours else
-          f"unlocked until 'depot lock'; saved in {session.SAVED}")
+    ui.say(f"unlocked for {hours:g} hours" if hours else "unlocked until "
+           f"'depot lock'; saved in {ui.tilde(session.SAVED)}")
 
 
 def cmd_lock(args):
@@ -107,8 +107,11 @@ def emit(found, known, args):
     for r in rows:
         mark = "/" if r["type"] == "dir" else ""
         amount = "" if mark and not r["size"] else ui.size(r["size"])
-        print(f"{r['where']:<7}{amount:>10}  {r['modified']}  "
-              f"{r['path']}{mark}")
+        where = f"{r['where']:<7}"
+        if r["where"] != "local":
+            where = ui.paint(where, ui.YELLOW if mark else ui.CYAN)
+        name = ui.paint(r["path"] + mark, ui.BOLD) if mark else r["path"]
+        print(f"{where}{amount:>10}  {r['modified']}  {name}")
 
 
 def cmd_find(args):
@@ -188,10 +191,15 @@ def cmd_status(args):
     info["offloaded"] = [f"{x['path']} ({x['missing']} of {x['files']} "
                          "files not here)" for x in info["offloaded"]]
     for key, value in info.items():
-        text = (", ".join(value) or "none" if isinstance(value, list)
-                else {True: "yes", False: "no", None: "none yet"}.get(
-                    value, value) if not isinstance(value, float) else value)
-        print(f"{key.replace('_', ' ') + ':':<19}{text}")
+        if not isinstance(value, list):
+            value = [value if isinstance(value, float) else
+                     {True: "yes", False: "no", None: "none yet"}.get(
+                         value, value)]
+        elif key == "warnings":
+            value = [ui.paint(x, ui.YELLOW) for x in value]
+        label = ui.paint(f"{key.replace('_', ' ') + ':':<19}", ui.BOLD)
+        # One item per line, below each other.
+        print(label + f"\n{'':19}".join(map(str, value or ["none"])))
     if args.skipped and src and src.home:
         show_skipped(src, state)
 
@@ -204,7 +212,7 @@ def show_skipped(src, state):
                    reverse=True)
     known = set(state.get("skipped", []))
     big = [(b, p) for b, p in sizes if b > 50 * 10**6]
-    print("largest items not in the latest backup:")
+    ui.say("largest items not in the latest backup:")
     ui.show([f"{ui.size(b):>10}  {'' if p in known else 'NEW '}{p}"
              for b, p in big] or ["none over 50 MB"], 40)
     if not Options.dry_run:
@@ -236,20 +244,15 @@ def cmd_system(args):
             apply.ignore(item)
         return
     if args.action == "save":
-        if args.root:
-            consent.approve("read root-only settings, such as sudo rules and "
-                            "network passwords, into the backup", root=True)
         if ui.dry(f"would record in {system.BASE / machine}"):
             return
         system.capture(machine)
-        if args.root:
-            system.capture_root(machine)
         print("recorded in", system.BASE / machine)
         return
     source = args.source or system.recorded(machine)
     extra = config.load()["extra"]
     if not args.json:
-        print("compared with the record of", source)
+        ui.say("compared with the record of", source)
     if args.action == "apply":
         apply.apply(source, machine, args.items, extra, args.upgrade,
                     args.yes)
@@ -394,8 +397,6 @@ def parser():
                         "wildcard. Named items are applied whatever their "
                         "class.")
     s.add_argument("--from", dest="source", metavar="MACHINE")
-    s.add_argument("--root", action="store_true",
-                   help="also save root-only files, through sudo")
     s = add("restic", cmd_restic, "run restic with depot's settings")
     s.add_argument("args", nargs=argparse.REMAINDER)
     s = add("batch", cmd_batch, "preview several commands, ask once for all "
@@ -425,10 +426,10 @@ def main(argv=None):
         return args.func(args) or 0
     except DepotError as e:
         sys.stdout.flush()      # what it refers to comes first
-        print(f"depot: {e}", file=sys.stderr)
+        ui.say("depot:", e, stream=sys.stderr)
         return e.code
     except OSError as e:
-        print(f"depot: {e}", file=sys.stderr)
+        ui.say("depot:", e, stream=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("depot: interrupted", file=sys.stderr)

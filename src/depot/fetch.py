@@ -86,19 +86,19 @@ def pull(restic, rel, with_offloaded=False, yes=False):
     files = [e for _, e in chosen.values() if e.type != "dir"]
     volume = sum(e.size for e in files)
     need_space(volume)
-    print(f"{len(files)} files to fetch ({ui.size(volume)}), "
-          f"{len(older)} of them replace local ones")
+    ui.say(f"{len(files)} files to fetch ({ui.size(volume)}), "
+           f"{len(older)} of them replace local ones")
     if kept:
-        print(f"{kept} local files are newer than the backup and stay as they "
-              "are; 'pull --delete' replaces them too")
+        ui.say(f"{kept} local files are newer than the backup and stay as they "
+               "are; 'pull --delete' replaces them too")
     for _, root in left:
-        print(f"still remote only: ~/{root}")
+        ui.say(f"still remote only: ~/{root}")
     older = outermost(older)
     ask_aside(older, "replace", yes)
     if ui.dry("nothing was fetched or moved"):
         return
     deliver(restic, chosen, HOME, older)
-    print(f"in place: ~/{rel}")
+    ui.say(f"in place: ~/{rel}")
     if src.home and not rel:
         # Not everything here is current, so ask before the next backup.
         config.write_state(ask=True)
@@ -131,8 +131,8 @@ def pull_exact(restic, rel, yes=False):
     files = [e for _, e in chosen.values() if e.type != "dir"]
     volume = sum(e.size for e in files)
     need_space(volume)
-    print(f"{len(files)} files to fetch ({ui.size(volume)}), {len(replace)} "
-          f"of them replace local ones; {len(extra)} local files to remove")
+    ui.say(f"{len(files)} files to fetch ({ui.size(volume)}), {len(replace)} "
+           f"of them replace local ones; {len(extra)} local files to remove")
     ui.show([f"remove    {p}" for p in sorted(extra)])
     aside = outermost({*replace, *extra})
     ask_aside(aside, "to trash", yes)
@@ -165,7 +165,7 @@ def pull_dated(restic, rel, day, target):
     if ui.dry(f"the version of {snap.time:%F %H:%M} would go to {target}"):
         return
     deliver(restic, chosen, target)
-    print(f"restored the version of {snap.time:%F %H:%M} to {target}")
+    ui.say(f"restored the version of {snap.time:%F %H:%M} to {target}")
 
 
 def deliver(restic, chosen, base, aside=()):
@@ -184,7 +184,7 @@ def _deliver(restic, chosen, base, aside):
             staged.append((*download(restic, snap, files), files))
     os.sync()
     if aside:
-        print("moved to", local.trash(aside))
+        ui.say("moved to", local.trash(aside))
     folders = make_folders(restic, chosen, base)
     for folder, found, new, files in staged:
         for name in found:
@@ -271,7 +271,7 @@ def make_folders(restic, chosen, base):
 def put(source, target, entry):
     if os.path.lexists(target):
         if not local.matches(entry, target.lstat()):
-            print(f"warning: {target} appeared meanwhile and was kept")
+            ui.say(f"warning: {target} appeared meanwhile and was kept")
         source.unlink()
         return
     target.parent.mkdir(parents=True, exist_ok=True)

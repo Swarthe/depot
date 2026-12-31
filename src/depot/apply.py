@@ -98,7 +98,7 @@ def build_helper(quiet):
     if not (_try("pacman", "-S", "--needed", *quiet, "base-devel", "git")
             and _run(["git", "clone", "--depth=1", AUR, str(folder)])
             and _run(["makepkg", "-si", *quiet], folder)):
-        print("warning: paru could not be built, AUR packages are left")
+        ui.say("warning: paru could not be built, AUR packages are left")
 
 
 def install(names, attempt):
@@ -108,7 +108,7 @@ def install(names, attempt):
     there = set(system.lines("pacman", "-Qq"))
     for name in [n for n in names if n not in there]:
         if not attempt([name]):
-            print(f"warning: {name} was not installed")
+            ui.say(f"warning: {name} was not installed")
 
 
 def finish(plan, names):
@@ -126,7 +126,7 @@ def finish(plan, names):
         steps.append(("usermod", "-aG", ",".join(plan.groups), user))
     for step in steps:
         if not _try(*step):
-            print("warning: failed: sudo " + " ".join(step))
+            ui.say("warning: failed: sudo " + " ".join(step))
 
 
 def restore_saves(plan, saved):
@@ -166,7 +166,7 @@ def run(plan, replan, upgrade, quiet):
     finish(plan, names | {str(p) for p in plan.files})
     restore_saves(plan, saved)
     if saved.exists():
-        print("replaced files were kept in", saved)
+        ui.say("replaced files were kept in", saved)
 
 
 def apply(source, machine, words=(), extra=(), upgrade=False, yes=False):
@@ -178,7 +178,7 @@ def apply(source, machine, words=(), extra=(), upgrade=False, yes=False):
     if Options.dry_run:
         return
     system.capture(machine)
-    print("\nleft over; log in again for a new shell, groups and services")
+    ui.say("\nleft over; log in again for a new shell, groups and services")
     show(make_plan(source, system.BASE / machine, targets(words), extra),
          system.BASE / source)
 
@@ -192,14 +192,14 @@ def _apply(source, here, only, extra, upgrade, yes):
     if not plan.automatic() and not upgrade:
         return
     if upgrade:
-        print("--upgrade: the whole system is upgraded as well")
+        ui.say("--upgrade: the whole system is upgraded as well")
     elif plan.packages:
-        print("note: packages are installed without a system upgrade. If "
-              "pacman's lists are old,\nthis can fail or mismatch "
-              "libraries; add --upgrade to upgrade everything too.")
+        ui.say("note: packages are installed without a system upgrade. If "
+               "pacman's lists are old,\nthis can fail or mismatch "
+               "libraries; add --upgrade to upgrade everything too.")
     if plan.risky:
-        print("warning: these can lock you out or belong to other hardware; "
-              "keep a root shell open:")
+        ui.say("warning: these can lock you out or belong to other hardware; "
+               "keep a root shell open:")
         ui.show(plan.risky, 200)
     consent.approve(TITLE, (["upgrade all packages"] if upgrade else [])
                     + plan.steps(), root=True, risky=plan.risky)
@@ -223,4 +223,4 @@ def ignore(pattern):
     if line not in old:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(old + line)
-    print(f"{pattern} is still recorded, but no longer reported or applied")
+    ui.say(f"{pattern} is still recorded, but no longer reported or applied")

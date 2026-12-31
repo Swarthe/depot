@@ -254,6 +254,30 @@ class Session(Case):
         none = {"RESTIC_PASSWORD": ""}
         self.assertIn("terminal", self.a("unlock", code=4, env=none))
 
+    def test_messages(self):
+        code = ("from depot import ui; import sys\n"
+                "ui.say('warning: ' + 'long words ' * 12 + '\\n'"
+                " + '    depot pull ' + 'x' * 90)\n"
+                "assert ui.paint('a', ui.RED, open('/dev/null')) == 'a'")
+        cmd = [sys.executable, "-c", code]
+        plain = subprocess.check_output(cmd, env=self.a.env, text=True)
+        self.assertEqual(len(plain.splitlines()), 2)
+        self.assertNotIn("\x1b", plain)
+
+        def shown(**env):
+            ours, theirs = os.openpty()
+            subprocess.run(cmd, stdout=theirs, check=True,
+                           env=self.a.env | {"TERM": "xterm"} | env)
+            os.close(theirs)
+            text = os.read(ours, 4096).decode()
+            os.close(ours)
+            return text
+        text = shown(COLUMNS="60")
+        self.assertIn("\x1b[1;33mwarning:\x1b[0m long", text)
+        self.assertGreater(len(text.splitlines()), 3)
+        self.assertIn("    depot pull " + "x" * 90, text)
+        self.assertNotIn("\x1b", shown(NO_COLOR="1"))
+
     def test_keyring(self):
         code = ("from depot import session as s; s.NAME='depot-test';"
                 "s.store('pä ss', 0.01);"

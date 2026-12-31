@@ -19,9 +19,9 @@ PERSONAL = ("exclude.txt", "system.txt", "notes.md")
 
 
 def init(args):
-    print("system:", host.name())
+    ui.say("system:", host.name())
     for text in host.limits():
-        print("  not here:", text)
+        ui.say("  not here:", text)
     if not prepare(args.yes, args.no_install):
         return
     text, keys = settings(args)
@@ -30,7 +30,7 @@ def init(args):
     cfg = config.parse(text, "config.toml")
     address = cfg["repository"]
     exists = probe(cfg, keys)
-    print(f"{'found a' if exists else 'no'} backup at {address}")
+    ui.say(f"{'found a' if exists else 'no'} backup at {address}")
     if exists and args.new:
         raise DepotError("leave out --new to connect to it")
     if not exists and not args.new:
@@ -54,21 +54,25 @@ def init(args):
     write("config.toml", text)
     if exists:
         src = index.refresh(restic)
-        print("connected" + (f"; latest backup: {src.home.time:%F %H:%M} "
-                             f"from '{src.home.machine}'" if src.home else ""))
-        print("next: 'depot pull PATH' for some files, 'depot guide "
-              "new-laptop' to move here")
+        ui.say("connected" + (f"; latest backup: {src.home.time:%F %H:%M} "
+                              f"from '{src.home.machine}'" if src.home else ""))
+        ui.say("next: fetch some files, or move to this laptop\n"
+               "    depot pull PATH\n"
+               "    depot guide new-laptop")
     else:
-        print("created. Save the passphrase, credentials and config.toml from "
-              f"{CONFIG} in your password manager now: without the passphrase "
-              "the backup is unreadable.\nnext: depot backup")
+        ui.say(f"created a backup at {address}\n\n"
+               "Save these in your password manager now:\n"
+               "  - the passphrase; without it the backup cannot be opened\n"
+               + "".join(f"  - {ui.tilde(CONFIG / name)}\n" for name in
+                         ("config.toml", *(["credentials"] if keys else [])))
+               + "\nnext: depot backup")
 
 
 def keep_old(text):
     path = CONFIG / "config.toml"
     if path.exists() and (old := path.read_text()) != text:
         write("config.toml.old", old)
-        print(f"the previous settings are in {path}.old")
+        ui.say(f"the previous settings are in {ui.tilde(path)}.old")
 
 
 def write(name, text):
@@ -129,8 +133,8 @@ def settings(args):
                 "give --repository ADDRESS, such as s3:https://HOST/BUCKET/"
                 "FOLDER or a folder, or --from DIR with the config.toml and "
                 "credentials that the user has saved")
-        print("Where is the backup, or where should it go? Such as "
-              "s3:https://HOST/BUCKET/FOLDER, or a folder.")
+        ui.say("Where is the backup, or where should it go? Such as "
+               "s3:https://HOST/BUCKET/FOLDER, or a folder.")
         address = input("Address: ").strip()
     if ":" not in address:
         address = os.path.abspath(os.path.expanduser(address))
@@ -200,16 +204,16 @@ def connect(cfg, keys):
 
 def create(cfg, keys):
     if own_folder(cfg["repository"]):
-        print("warning: this is inside your home folder, so it is lost along "
-              "with the files; it is left out of the backup itself")
+        ui.say("warning: this is inside your home folder, so it is lost along "
+               "with the files; it is left out of the backup itself")
     word = ui.secret("New backup passphrase")
     if len(word) < 16:
-        print("warning: this passphrase protects everything, and one under "
-              "16 characters may be guessed")
+        ui.say("warning: this passphrase protects everything, and one under "
+               "16 characters may be guessed")
     if ui.secret("Repeat the new passphrase") != word:
         raise DepotError("the passphrases differ")
     restic = Restic(cfg, word, keys)
-    restic.run("init", show=True)
+    restic.run("init")
     session.store(word, cfg["unlock_hours"])
     return restic
 
@@ -227,11 +231,11 @@ def adopt(restic, text, fresh):
     for name in PERSONAL:
         if not (CONFIG / name).exists() and (old := saved(name)) is not None:
             write(name, old)
-            print(f"took over {name} from the backup")
+            ui.say(f"took over {name} from the backup")
     old = saved("config.toml") if fresh else None
     if old is None:
         return text
-    print("took over the settings from the backup, except the laptop's name")
+    ui.say("took over the settings from the backup, except the laptop's name")
     return with_address(with_machine(old, config.DEFAULTS["machine"]),
                         config.parse(text, "config.toml")["repository"])
 
@@ -239,10 +243,10 @@ def adopt(restic, text, fresh):
 def disconnect(yes):
     address = config.repository()
     if not address:
-        print("not connected")
+        ui.say("not connected")
         return
-    print("The backup, your files and your settings stay. The passphrase, "
-          "the storage key and the local index are removed from this device.")
+    ui.say("The backup, your files and your settings stay. The passphrase, "
+           "the storage key and the local index are removed from this device.")
     ui.confirm(f"Disconnect from {address}? Have the storage key saved "
                "elsewhere if you need it again.", yes)
     if ui.dry("nothing was removed"):
@@ -253,4 +257,4 @@ def disconnect(yes):
     (CONFIG / "credentials").unlink(missing_ok=True)
     (STATE / "state.json").unlink(missing_ok=True)
     shutil.rmtree(CACHE, ignore_errors=True)
-    print("disconnected; 'depot init' connects again")
+    ui.say("disconnected; 'depot init' connects again")

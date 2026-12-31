@@ -334,7 +334,7 @@ def _plan_extras(plan, record, here, table):
 
 
 def show(plan, record):
-    print("can be applied automatically:")
+    ui.say("can be applied automatically:")
     items = [f"enable the [{r}] repository" for r in plan.repos]
     if plan.packages:
         items.append(f"install {len(plan.packages)} packages: "
@@ -354,17 +354,17 @@ def show(plan, record):
     items += [f"restore {p}" for p in plan.saves]
     ui.show(items or ["nothing"], 200)
     if plan.waits:
-        print("then, if what they need gets installed:")
+        ui.say("then, if what they need gets installed:")
         ui.show([f"{step} (needs {what})"
                  for step, what in plan.waits.items()], 200)
     if plan.manual:
-        print("needs you:")
+        ui.say("needs you:")
         ui.show([f"{what}: {why}" for what, why in plan.manual], 200)
-        print(f"recorded copies:       {record}/CLASS/PATH\n"
-              "apply one anyway:      depot system apply PATH\n"
-              "silence one for good:  depot system ignore PATH")
+        ui.say(f"recorded copies:       {ui.tilde(record)}/CLASS/PATH\n"
+               "apply one anyway:      depot system apply PATH\n"
+               "silence one for good:  depot system ignore PATH")
     if plan.hardware:
-        print(f"({plan.hardware} hardware-specific differences left out)")
+        ui.say(f"({plan.hardware} hardware-specific differences left out)")
 
 
 def as_json(plan):

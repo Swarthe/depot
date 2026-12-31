@@ -17,9 +17,9 @@ def run(lines, parser, yes):
     only_preview = Options.dry_run
     Options.dry_run, Options.requests = True, []
     for name, args in zip(names, parsed):
-        print(f"== preview: {name}", flush=True)
+        ui.say(f"== preview: {name}")
         if code := _call(args):
-            print("nothing was run")
+            ui.say("nothing was run")
             return code
     requests, Options.requests = Options.requests, None
     if only_preview:
@@ -27,7 +27,7 @@ def run(lines, parser, yes):
 
     Options.dry_run = False
     questions = [] if yes else Options.questions
-    if requests:
+    if consent.needed(requests):
         consent.ask(requests, names, questions)
     else:
         ui.show(questions, 100)
@@ -36,14 +36,14 @@ def run(lines, parser, yes):
     worst = 0
     for i, (name, args) in enumerate(zip(names, parsed), 1):
         consent.go_on()
-        print(f"== {name}", flush=True)
+        ui.say(f"== {name}")
         Options.dry_run = getattr(args, "dry_run", False)
         if yes:
             args.yes = True
         code = _call(args)
         if code not in (0, 3):      # 3: backed up, some files unreadable
             if names[i:]:
-                print("not run: " + "; ".join(names[i:]))
+                ui.say("not run: " + "; ".join(names[i:]))
             return code
         worst = max(worst, code)
     return worst
@@ -54,5 +54,5 @@ def _call(args):
         return args.func(args) or 0
     except DepotError as e:
         sys.stdout.flush()
-        print(f"depot: {e}", file=sys.stderr)
+        ui.say("depot:", e, stream=sys.stderr)
         return e.code

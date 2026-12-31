@@ -10,6 +10,8 @@ from depot.index import within
 from depot.restic import HOST, root_tag
 
 BIG = 500 * 10**6
+ROOT_FILES = ("save system files that only root can read, such as sudo rules "
+              "and network passwords; they are new or have changed")
 CLEAR = ("Clear ~/{} from this laptop? The backup is then the only copy that "
          "depot knows of.")
 
@@ -28,20 +30,14 @@ def backup(restic, yes=False):
                 "to make this laptop the master as it is")
         before = index.listing(restic, src.home)
         check_deletions(restic, before, src, state.get("ask"), yes)
-    elif not Options.dry_run:
+    machine = restic.cfg["machine"]
+    record(machine)     # may ask, so before anything that takes long
+    if not src.home and not Options.dry_run:
         for rel in restic.cfg["seed"]:
             if (HOME / rel).exists():
-                print(f"first upload: {rel}")
+                ui.say(f"first upload: {rel}")
                 restic.backup(rel, "seed")
-    machine = restic.cfg["machine"]
-    if not ui.dry("system changes and extra folders are not recorded"):
-        try:
-            if host.arch():
-                system.capture(machine)
-            else:
-                print("system settings are not recorded on", host.name())
-        except DepotError as e:
-            print("warning:", e)
+    if not Options.dry_run:
         system.mirror(machine, restic.cfg["extra"])
     snap, complete = restic.backup("", "home", f"machine={machine}",
                                    f"laptop={me}")
@@ -52,8 +48,39 @@ def backup(restic, yes=False):
     if before:
         report_growth(before, index.listing(restic, src.home))
     if not complete:
-        print("warning: some files could not be read, see above")
+        ui.say("warning: some files could not be read, see above")
     return complete
+
+
+def record(machine):
+    """Record the system settings; a problem with that stops no backup."""
+    if not host.arch():
+        ui.say("system settings are not recorded on", host.name())
+        return
+    try:
+        if not ui.dry("system changes and extra folders are not recorded"):
+            system.capture(machine)
+    except DepotError as e:
+        ui.say("warning:", e)
+        return
+    now = system.root_state(machine)
+    if (now == config.read_state().get("root_files")
+            and (system.BASE / machine / "root").exists()):
+        return
+    asked = False
+    try:
+        asked = consent.approve(ROOT_FILES, root=True, optional=True)
+        if ui.dry("would ask for your login password, to "
+                  + ROOT_FILES.partition(",")[0]):
+            return
+        system.capture_root(machine)
+        config.write_state(root_files=now)
+    except DepotError as e:
+        ui.say("note: system files that only root can read were not saved, the "
+               f"next backup asks again: {e}")
+    finally:
+        if asked:       # not for the hours that an upload can take
+            consent.close_sudo()
 
 
 def check_deletions(restic, before, src, ask, yes):
@@ -65,14 +92,14 @@ def check_deletions(restic, before, src, ask, yes):
     files = sum(n for n, _ in lost.values())
     volume = sum(b for _, b in lost.values())
     ranked = sorted(lost.items(), key=lambda kv: -kv[1][1])
-    print(f"{files} files ({ui.size(volume)}) have gone since the last "
-          "backup and will be recorded as deleted:")
+    ui.say(f"{files} files ({ui.size(volume)}) have gone since the last "
+           "backup and will be recorded as deleted:")
     ui.show([f"{ui.size(b):>10}  {n:>7} files  {top}"
              for top, (n, b) in ranked])
     if not ask and files <= 200 and volume <= 10**9:
         return
-    print("To keep a path remotely for good, cancel and run "
-          "'depot offload --remote PATH'.")
+    ui.say("To keep a path remotely for good, cancel and run "
+           "'depot offload --remote PATH'.")
     ui.confirm(f"Record {files} files ({ui.size(volume)}) as deleted?", yes)
     ui.dry("these would be recorded as deleted")
 
@@ -90,7 +117,7 @@ def report_growth(before, after):
                 break
     big = [(b, p) for p, b in totals.items() if b > BIG]
     if big:
-        print("new and large:")
+        ui.say("new and large:")
         ui.show([f"{ui.size(b):>10}  {p}" for b, p in sorted(big)[::-1]])
 
 
@@ -120,7 +147,7 @@ def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
         raise DepotError("these files are new or changed since the upload; "
                          "nothing was deleted, run it again")
     if absent:
-        print("not in the backup, because of the exclusion rules:")
+        ui.say("not in the backup, because of the exclusion rules:")
         ui.show([f"{ui.size(local.tree_size(HOME / p)):>10}  {p}"
                  for p in absent])
         if not drop_skipped:
@@ -131,7 +158,7 @@ def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
     files = [e for e in entries.values()
              if e.type != "dir" and within(e.path, rel)]
     total = ui.size(sum(e.size for e in files))
-    print(f"~/{rel}: {len(files)} files, {total}, verified in the backup")
+    ui.say(f"~/{rel}: {len(files)} files, {total}, verified in the backup")
     ui.confirm(CLEAR.format(rel), yes)
     restic.retag(snap, "--remove", "pending", "--add", "offload")
     # Out of reach first, so that nothing can be added while it is checked.
@@ -146,7 +173,8 @@ def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
                              "deleted, run it again")
         index.refresh(restic)
         local.remove(aside)
-    print(f"cleared ~/{rel}; get it back with: depot pull '{HOME / rel}'")
+    ui.say(f"cleared ~/{rel}; to get it back:\n"
+           f"    depot pull {shlex.quote(str(HOME / rel))}")
 
 
 def note_absent(restic, rel):
@@ -160,13 +188,13 @@ def note_absent(restic, rel):
               if e.type != "dir" and within(p, rel) and p not in kept
               and local.look(p) is None]
     if absent:
-        print(f"note: {len(absent)} more files "
-              f"({ui.size(sum(e.size for e in absent))}) of ~/{rel} are in "
-              "the latest backup but not on this laptop, and this does not "
-              "keep them for good:")
+        ui.say(f"note: {len(absent)} more files "
+               f"({ui.size(sum(e.size for e in absent))}) of ~/{rel} are in "
+               "the latest backup but not on this laptop, and this does not "
+               "keep them for good:")
         ui.show([e.path for e in absent])
-        print("to keep them too, first run: depot offload --remote "
-              f"{shlex.quote(str(HOME / rel))}")
+        ui.say("to keep them too, first run:\n    depot offload --remote "
+               f"{shlex.quote(str(HOME / rel))}")
 
 
 def approve_loss(rel, paths):
@@ -181,11 +209,11 @@ def preview_offload(restic, rel, everything, drop_skipped, yes):
     size = local.tree_size(HOME / rel)
     skipped = local.outside(rel, taken) if taken is not None else []
     lost = sum(local.tree_size(HOME / p) for p in skipped)
-    print(f"~/{rel}: {ui.size(size - lost)} would be uploaded unless already "
-          "stored, verified, and then cleared here")
+    ui.say(f"~/{rel}: {ui.size(size - lost)} would be uploaded unless already "
+           "stored, verified, and then cleared here")
     if skipped:
-        print("the exclusion rules skip these, so it would stop and ask for "
-              "--everything or --drop-skipped:")
+        ui.say("the exclusion rules skip these, so it would stop and ask for "
+               "--everything or --drop-skipped:")
         ui.show([f"{ui.size(local.tree_size(HOME / p)):>10}  {p}"
                  for p in skipped])
         if drop_skipped:
@@ -203,7 +231,7 @@ def offload_remote(restic, rel):
         return
     restic.retag(src.home, "--add", f"offload,{root_tag(rel)}")
     index.refresh(restic)
-    print(f"~/{rel} is now kept remotely for good")
+    ui.say(f"~/{rel} is now kept remotely for good")
 
 
 def release(restic, rel):
@@ -217,12 +245,12 @@ def release(restic, rel):
     alone = [e for p, e in entries.items()
              if (st := local.look(p)) is None or not local.matches(e, st)]
     if alone:
-        print(f"warning: {len(alone)} files "
-              f"({ui.size(sum(e.size for e in alone))}) of ~/{rel} are not "
-              "on this laptop in this version. They vanish from 'find' and "
-              "'pull' at once, "
-              "and are deleted for good a year from now by 'depot tidy'.\n"
-              f"To keep them, run 'depot pull {HOME / rel}' first.")
+        ui.say(f"warning: {len(alone)} files "
+               f"({ui.size(sum(e.size for e in alone))}) of ~/{rel} are not "
+               "on this laptop in this version. They vanish from 'find' and "
+               "'pull' at once, and are deleted for good a year from now by "
+               "'depot tidy'. To keep them, first run:\n"
+               f"    depot pull {shlex.quote(str(HOME / rel))}")
     consent.approve(f"stop keeping ~/{rel} remotely, so that it is deleted "
                     "a year from now", [f"{len(alone)} files have no copy "
                                         "on this laptop"] if alone else [])
@@ -243,13 +271,13 @@ def master(restic, yes=False):
     src = index.refresh(restic)
     if not src.home:
         raise DepotError("there is no backup yet, just run 'depot backup'")
-    print(f"latest backup: {src.home.time:%F %H:%M} from "
-          f"'{src.home.machine}'")
+    ui.say(f"latest backup: {src.home.time:%F %H:%M} from "
+           f"'{src.home.machine}'")
     ui.confirm("Make this laptop the master in its current state?", yes)
     if ui.dry("this laptop would become the master"):
         return
     config.write_state(base=src.home.key, ask=True)
-    print("the next backup lists what is missing here and asks first")
+    ui.say("the next backup lists what is missing here and asks first")
 
 
 def tidy(restic):

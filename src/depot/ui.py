@@ -5,9 +5,10 @@ import os
 import shutil
 import subprocess
 import sys
+import textwrap
 from urllib.parse import unquote
 
-from depot.config import (ROOT, DepotError, Locked, NeedsConfirmation,
+from depot.config import (HOME, ROOT, DepotError, Locked, NeedsConfirmation,
                           Options)
 
 # Ways to ask in a window, best first. Any may be missing or lack libraries.
@@ -19,6 +20,46 @@ DIALOGS = (("zenity", "--entry", "--hide-text", "--title", "depot",
 TK = ("import sys, tkinter as t, tkinter.simpledialog as d; r = t.Tk(); "
       "r.withdraw(); s = d.askstring('depot', sys.argv[1], show='*'); "
       "sys.exit(1) if s is None else print(s)")
+
+
+BOLD, RED, GREEN, YELLOW, CYAN = "1", "1;31", "1;32", "1;33", "36"
+STARTS = {"warning:": YELLOW, "note:": YELLOW, "dry run:": CYAN,
+          "next:": GREEN, "depot:": RED}
+
+
+def paint(text, colour, stream=None):
+    """Colour, only where a person reads it."""
+    if (not (stream or sys.stdout).isatty() or "NO_COLOR" in os.environ
+            or os.environ.get("TERM") == "dumb"):
+        return text
+    return f"\x1b[{colour}m{text}\x1b[0m"
+
+
+def say(*parts, stream=None):
+    """Print a message; on a terminal, wrapped and with its kind in colour.
+    Indented lines, such as lists and commands to copy, are never wrapped."""
+    stream = stream or sys.stdout
+    lines = " ".join(map(str, parts)).split("\n")
+    if stream.isatty():
+        width = min(shutil.get_terminal_size().columns, 80)
+        lines = [part for x in lines for part in (
+            [x] if len(x) <= width or x[0] == " " else
+            textwrap.wrap(x, width, break_long_words=False,
+                          break_on_hyphens=False))]
+    for line in lines:
+        start = next((s for s in STARTS if line.startswith(s)), None)
+        if start:
+            line = paint(start, STARTS[start], stream) + line[len(start):]
+        elif line.startswith("==") or line.endswith(":"):
+            line = paint(line, BOLD, stream)
+        print(line, file=stream)
+    stream.flush()
+
+
+def tilde(path):
+    """Shorter, for messages."""
+    return (f"~/{path.relative_to(HOME)}" if path.is_relative_to(HOME)
+            else str(path))
 
 
 def size(n):
@@ -39,14 +80,14 @@ def confirm(question, yes):
         raise NeedsConfirmation(
             f"needs confirmation: {question}\nnot done; show the user the "
             "lines above, and repeat with --yes if they agree")
-    if input(f"{question} [y/N] ").strip().lower() != "y":
+    if input(paint(question, BOLD) + " [y/N] ").strip().lower() != "y":
         raise NeedsConfirmation("cancelled")
 
 
 def dry(text):
     """In a dry run, say what would happen and return True."""
     if Options.dry_run:
-        print("dry run:", text)
+        say("dry run:", text)
     return Options.dry_run
 
 

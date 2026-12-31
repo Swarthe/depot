@@ -395,7 +395,6 @@ class Approval(Case):
                      ["restic", "--", "--verbose", "prune"],
                      ["restic", "cat", "masterkey"],
                      ["restic", "dump", "-qt", "x", "latest", "/a"],
-                     ["system", "save", "--root", "--yes"],
                      ["batch", "--yes", "tidy"]):
             self.assertIn("--headless", self.a(*args, code=4), args)
         self.a("restic", "snapshots")
