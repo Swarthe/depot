@@ -4,8 +4,9 @@ description: Find, fetch, back up or clear the user's personal files with depot,
 ---
 
 Start with `depot status --json`; if it says "not connected", see "Connecting"
-below. It shows the last known state; `depot refresh` updates it. Paths in
-`--json` start at home: put `~/` in front. `depot COMMAND --help` lists options.
+below. A note on stderr says if it, `find` or `ls` had to use an older list, as
+when offline or locked. Paths in `--json` start at home: put `~/` in front.
+`depot COMMAND --help` lists options.
 Work from names, sizes and dates; do not open personal files unless asked. If
 the shell does not find `depot`, use `~/.local/bin/depot`. If
 `~/.config/depot/notes.md` exists, read it: it is the user's own advice.
@@ -18,10 +19,11 @@ the shell does not find `depot`, use `~/.local/bin/depot`. If
 | Browse, sizes | `depot ls [PATH]`, one level, with the total size of each folder |
 | Fetch | `depot pull PATH` |
 | Old version | `depot pull PATH --at YYYY-MM-DD`, lands in `~/restored` |
-| Deleted file | `depot restic find -i '*NAME*'` lists the backups that have it, then as above |
+| Deleted file | `depot find --old WORD...`, then `depot pull PATH --old`, lands in `~/restored` |
 | Save everything | `depot backup --headless`: a window may ask for the login password, to save root-only system files; the user can cancel it and the backup goes on |
 | What is not backed up | `depot status --skipped`: items over 50 MB; the rules are in depot's `rules/exclude.txt` and `~/.config/depot/exclude.txt` |
-| Free space | `depot offload PATH`, never `rm` |
+| Free space | `depot offload PATH`, never `rm`; `backup` and `pull` then leave it alone |
+| Keep what is only online | `depot offload --remote PATH`, for a path that is not on this laptop but in the latest backup; uploads and deletes nothing |
 | Match the other laptop | `depot pull --delete` |
 | Direct restic | `depot restic ARG...`, only if nothing above fits |
 | System settings | `depot system diff`, then `depot system apply --headless` |
@@ -87,6 +89,6 @@ the login password if programs have to be installed. Say so before you run it.
   background, without a time limit or polling. They can take hours. The first
   three are safe to interrupt and repeat. After a cut, look at the warnings of
   `depot status` before you delete anything of depot's.
-- `find` and `ls` work offline and locked, from the last known state.
+- `find`, `ls` and `status` also work offline and locked, from a saved list.
 - After `system diff`, go through "needs you" with the user: apply an item by
   name, or `depot system ignore ITEM` if it is specific to a laptop.

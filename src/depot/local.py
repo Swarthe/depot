@@ -279,6 +279,18 @@ def trash(rels):
     return dest
 
 
+def low_space():
+    """A warning if the disk or partition with home is nearly full, or None.
+    Space that is reserved for root does not count as free."""
+    disk = shutil.disk_usage(HOME)
+    if disk.free >= disk.total * 0.15:
+        return None
+    share = 100 * disk.free // disk.total
+    return (f"only {ui.size(disk.free)} ({share}%) free on the disk with your "
+            "home folder; 'depot ls' shows sizes, 'depot offload PATH' frees "
+            "space")
+
+
 def leftovers():
     """depot's own folders that take space until the user empties them."""
     return {str(DATA / n): tree_size(DATA / n)

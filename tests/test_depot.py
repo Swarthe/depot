@@ -100,18 +100,32 @@ class Deletes(Case):
         now.unlink()
         self.backup()
         # A deleted file, from the first question to the version.
-        hint = "depot restic find -i '*letter.txt*'"
+        hint = "depot find --old letter.txt"
         self.assertIn(hint, self.a("find", "letter.txt"))
         self.assertIn(hint, self.a("pull", "document/letter.txt", code=1))
         self.assertIn("earlier day", self.a("pull", "--at", day,
                                             "document/letter.txt", code=1))
-        self.assertIn(day, self.a("restic", "find", "-i", "*letter.txt*"))
         self.a("pull", "document", "--to", "old", code=2)
         self.a("pull", "--delete", "--at", day, code=2)
         self.a("pull", "--at", day + "T12:00", code=1)
 
 
 class Offload(Case):
+    def test_offloaded_for_good_stays_quiet(self):
+        self.backup()
+        self.a("offload", "video/project", "--yes")
+        for _ in range(2):
+            out = self.backup()
+            self.assertNotIn("gone", out)
+            self.assertNotIn("video/project", out)
+        self.a("pull")
+        self.assertFalse(self.a.has("video/project"))
+        self.assertNotIn("lacks", self.a("offload", "video", "--yes"))
+        self.backup()
+        self.a("pull")
+        self.assertFalse(self.a.has("video"))
+        self.assertIn("remote", self.a("find", "raw.mov"))
+
     def test_round_trip(self):
         self.backup()
         self.assertIn("needs confirmation",
@@ -272,7 +286,7 @@ class Session(Case):
         program("pinentry-gtk", "echo 'OK hi'; echo 'D wrong%25'\n")
         self.assertIn("wrong passphrase; nothing",
                       self.a("unlock", "--headless", env=env, code=4))
-        out = self.a("refresh", env={"RESTIC_PASSWORD": "wrong"}, code=4)
+        out = self.a("pull", "-n", env={"RESTIC_PASSWORD": "wrong"}, code=4)
         self.assertIn("wrong passphrase; run 'depot unlock'", out)
         self.assertNotIn("{", out)
         program("pinentry-gtk", "echo 'ERR 83886179 cancelled'\n")
@@ -285,7 +299,6 @@ class Session(Case):
 
     def test_locked_and_offline(self):
         self.backup()
-        self.a("refresh")
         shutil.move(self.repo, self.base / "gone")
         self.assertIn("letter", self.a("find", "letter"))
         none = {"RESTIC_PASSWORD": ""}
@@ -293,11 +306,14 @@ class Session(Case):
         self.a.program("restic", "exec sleep 30\n")
         code = ("import sys; from depot import cli, restic\n"
                 "restic.NOTICE, restic.PATIENCE = 0.2, 1\n"
-                "sys.exit(cli.main(['pull']))")
-        out = subprocess.run([sys.executable, "-c", code], env=self.a.env,
-                             capture_output=True, text=True, timeout=20)
-        self.assertEqual(out.returncode, 1)
-        self.assertRegex(out.stderr, "(?s)no answer yet.*no answer from")
+                "sys.exit(cli.main(sys.argv[1:]))")
+        for command in ("pull", "check"):
+            out = subprocess.run(
+                [sys.executable, "-c", code, command], env=self.a.env,
+                capture_output=True, text=True, timeout=20)
+            self.assertEqual(out.returncode, 1)
+            self.assertRegex(out.stderr,
+                             "(?s)no answer yet.*no answer from")
 
     def test_messages(self):
         code = ("from depot import ui; import sys\n"

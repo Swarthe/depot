@@ -82,15 +82,17 @@ def show_left(restic, src, rel, wanted):
 
 
 def deleted_hint(name):
-    return ("for a deleted file, list the days that have it, then pull one:\n"
-            f"    depot restic find -i {shlex.quote(f'*{escape(name)[1:]}*')}\n"
-            "    depot pull PATH --at YYYY-MM-DD")
+    return ("for a deleted file, search older backups, then get it back:\n"
+            f"    depot find --old {shlex.quote(name)}\n"
+            "    depot pull PATH --old")
 
 
 def pull(restic, rel, with_offloaded=False, yes=False):
     """Fetch what is missing, and newer versions, without deleting."""
     src = index.refresh(restic)
     layers, left = layers_of(restic, src, rel, with_offloaded)
+    if not layers and not left and not rel:
+        raise DepotError("there is no backup yet")
     if not layers:
         raise DepotError(f"~/{rel} is not in the latest backup" +
                          ("; parts are offloaded, add --with-offloaded"
@@ -192,12 +194,26 @@ def pull_dated(restic, rel, day, target):
     if not snaps:
         raise DepotError(f"no backup on or before {day}")
     snap = snaps[-1]
-    entries = {p: e for p, e in index.listing(restic, snap).items()
-               if within(p, rel)}
-    if not entries:
+    if rel and rel not in index.listing(restic, snap):
         raise DepotError(f"~/{rel} is not in the backup of {snap.time:%F}, the "
                          "last one up to that day; try an earlier day\n"
                          + deleted_hint(rel.rpartition("/")[2]))
+    restore(restic, rel, snap, target)
+
+
+def pull_old(restic, rel, target):
+    """Restore a path as in the last backup that has it."""
+    found = [s for s, e in index.every(restic, escape(rel)) if e.path == rel]
+    if not found:
+        raise DepotError(f"~/{rel} is in no backup; to search by name:\n"
+                         "    depot find --old "
+                         + shlex.quote(rel.rpartition("/")[2]))
+    restore(restic, rel, found[-1], target)
+
+
+def restore(restic, rel, snap, target):
+    entries = {p: e for p, e in index.listing(restic, snap).items()
+               if within(p, rel)}
     target = (Path(target).absolute() if target
               else HOME / "restored" / f"{snap.time:%F}")
     chosen = {p: (snap, e) for p, e in entries.items()

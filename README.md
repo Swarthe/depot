@@ -2,7 +2,8 @@
 
 Encrypted remote copy of the home folder, with one master laptop at a time.
 
-    depot backup              save everything, deletions included
+    depot backup              save everything, deletions included; also
+                              deletes old history once a month
     depot status              last backup, offloaded folders
     depot status --skipped    large items that are not backed up
     depot find WORD...        search names, also offline and locked
@@ -10,10 +11,12 @@ Encrypted remote copy of the home folder, with one master laptop at a time.
     depot ls [PATH]           list a folder as backed up
     depot pull PATH           fetch what is missing here
     depot pull PATH --at 2027-01-31    old version, into ~/restored
+    depot find --old WORD...  search deleted files in older backups
+    depot pull PATH --old     get one back, into ~/restored
     depot pull --delete       make this laptop match the latest backup
     depot offload PATH        clear a folder here, keep it remotely for good
     depot release PATH        stop keeping an offloaded folder for good
-    depot tidy                expire old history
+    depot tidy                delete old history now
     depot check --read 5%     verify the repository
     depot system diff         compare with the other laptop's system
     depot system apply        apply what is safe, list the rest
@@ -23,12 +26,26 @@ Encrypted remote copy of the home folder, with one master laptop at a time.
     depot unlock              type it again
 
 Plain `rm` followed by `backup` deletes remotely as well; history keeps the
-file for up to 12 months. Use `offload` to free space.
+file for up to 12 months. Use `offload` to free space. `backup` and `status`
+warn when less than 15% of the disk with your home folder is free.
+
+`find`, `ls` and `status` check for a newer backup first. Without an answer
+within 4 seconds, or if that would take a password, they say so and use the list
+that is saved here, and do not try the network again for 5 minutes.
+
+History keeps 7 daily, 4 weekly and 12 monthly backups, as set in `config.toml`.
+`backup` deletes the rest once a month without asking, but only if the settings
+keep at least that much, since a program could have changed them. For less, run
+`depot tidy`, which needs your login password.
 
     depot batch 'CMD' 'CMD'   preview several, approve once, run in order
 
 Every command takes `-n`/`--dry-run`. Limits are defaults, not rules: `--force`,
 `--everything` and named items override them, after a warning.
+
+`offload --remote` is for what is in the latest backup but not on this laptop:
+it keeps the online copy for good, and uploads and deletes nothing. Offloaded
+folders stay remote without further questions.
 
 A plain `pull` leaves offloaded folders where they are, unless you name them or
 add `--with-offloaded`. It downloads into `~/.local/share/depot/incoming` and
@@ -129,7 +146,8 @@ on the laptop.
 
 `depot due` prints a short text, such as `9 days`, once the last backup is older
 than `remind_days`, or if the storage key expires within 30 days, and otherwise
-nothing. It works offline and locked, so a status bar can run it. For polybar:
+nothing. It never uses the network or the passphrase, so a status bar can run
+it. For polybar:
 
     [module/backup]
     type = custom/script

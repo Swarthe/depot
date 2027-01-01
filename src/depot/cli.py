@@ -3,10 +3,9 @@ import json
 import re
 import shlex
 import sys
-import time
-from datetime import date
+import textwrap
 
-from depot import (apply, batch, config, consent, fetch, host, index, local,
+from depot import (apply, batch, browse, config, consent, fetch, host, local,
                    ops, plan, session, setup, system, ui, vault)
 from depot.config import HOME, DepotError, Locked, Options, Usage
 from depot.restic import HARMLESS, PATIENCE, WRONG, Restic
@@ -87,186 +86,21 @@ def cmd_release(args):
 
 
 def cmd_pull(args):
-    if args.to and not args.at:
-        raise Usage("--to needs --at")
-    if args.at and args.delete:
-        raise Usage("--delete cannot be combined with --at")
+    if args.to and not (args.at or args.old):
+        raise Usage("--to needs --at or --old")
+    if bool(args.at) + args.old + args.delete > 1:
+        raise Usage("use only one of --at, --old and --delete")
     restic, rel = connect(), local.relative(args.path or HOME)
-    if args.at:
+    if args.old:
+        if not rel:
+            raise Usage("--old needs a path inside home")
+        fetch.pull_old(restic, rel, args.to)
+    elif args.at:
         fetch.pull_dated(restic, rel, args.at, args.to)
     elif args.delete:
         fetch.pull_exact(restic, rel, args.with_offloaded, args.yes)
     else:
         fetch.pull(restic, rel, args.with_offloaded, args.yes)
-
-
-def cmd_refresh(args):
-    index.refresh(connect())
-    ui.say("index updated")
-
-
-def entries():
-    """Merged index; works offline and locked once cached."""
-    return index.merged(None, index.cached())
-
-
-def row(e):
-    where = "remote" if local.look(e.path) is None else "local"
-    return {"path": e.path, "type": e.type, "size": e.size,
-            "modified": time.strftime("%F", time.localtime(e.mtime / 1e9)),
-            "where": where}
-
-
-def emit(found, known, args):
-    more, found = len(found) - args.limit, found[:args.limit]
-    # Folders that are here, but not with all their files.
-    partly = set() if all(e.type != "dir" for e in found) else (
-        local.folders_of(p for p in known if local.look(p) is None))
-    rows = [row(e) for e in found]
-    for r in rows:
-        if r["where"] == "local" and r["path"] in partly:
-            r["where"] = "partly"
-    if more > 0:
-        print(f"{more} more; raise --limit", file=sys.stderr)
-    if args.json:
-        print(json.dumps(rows, ensure_ascii=False))
-        return
-    for r in rows:
-        mark = "/" if r["type"] == "dir" else ""
-        amount = "" if mark and not r["size"] else ui.size(r["size"])
-        where = f"{r['where']:<7}"
-        if r["where"] != "local":
-            where = ui.paint(where, ui.YELLOW if mark else ui.CYAN)
-        name = f"~/{r['path']}{mark}"
-        name = ui.paint(name, ui.BOLD) if mark else name
-        print(f"{where}{amount:>10}  {r['modified']}  {name}")
-
-
-def cmd_find(args):
-    words = [w.lower() for w in args.words]
-
-    def hit(path):
-        return all(w in path.lower() for w in words)
-
-    known = entries()
-    matching = sorted(filter(hit, known))
-    hits = {p: known[p] for p in matching
-            if not (args.remote and local.look(p))}
-    if not hits:
-        ui.say("everything that matches is on this laptop" if matching else
-               "nothing in the latest backup or in offloaded folders; "
-               + fetch.deleted_hint(args.words[0]), stream=sys.stderr)
-    # A folder that is listed stands for everything in it.
-    found = [e for p, e in hits.items()
-             if args.all or p.rpartition("/")[0] not in hits]
-    emit(found, known, args)
-
-
-def cmd_ls(args):
-    rel = local.relative(args.path or HOME)
-    prefix = rel + "/" if rel else ""
-    known, sizes = entries(), {}
-    for path, e in known.items():
-        if path.startswith(prefix) and path != rel:
-            top = prefix + path[len(prefix):].partition("/")[0]
-            sizes[top] = sizes.get(top, 0) + (e.size if e.type != "dir" else 0)
-    # A folder that only an offload knows has no entry of its own.
-    found = [known[p]._replace(size=sizes[p]) if p in known else index.Entry(
-                 p, "dir", sizes[p], max(e.mtime for q, e in known.items()
-                                         if q.startswith(p + "/")), 0o700)
-             for p in sorted(sizes)]
-    if rel in known and known[rel].type != "dir":
-        found = [known[rel]]
-    if not found:
-        raise DepotError(f"nothing in the backup under ~/{rel}")
-    emit(found, known, args)
-
-
-def key_warning(cfg):
-    if not cfg["key_expires"]:
-        return None
-    try:
-        last = date.fromisoformat(str(cfg["key_expires"]))
-    except ValueError:
-        return "key_expires is not a date like 2027-12-31"
-    days = (last - date.today()).days
-    if days > 30:
-        return None
-    return (f"storage key expires in {days} days" if days >= 0
-            else "storage key has expired")
-
-
-def cmd_status(args):
-    state, warning = config.read_state(), key_warning(config.load())
-    last = state.get("last_backup")
-    info = {"unlocked": session.unlocked(),
-            "days_since_backup":
-                round((time.time() - last) / 86400, 1) if last else None,
-            "master": None, "latest_backup": None, "latest_from": None,
-            "offloaded": [], "warnings": [warning] if warning else []}
-    try:
-        src = index.cached()
-    except DepotError as e:
-        src = None
-        info["warnings"].append(str(e))
-    if src and src.home:
-        info |= {"master": state.get("base") == src.home.key,
-                 "latest_backup": f"{src.home.time:%F %H:%M}",
-                 "latest_from": src.home.machine,
-                 "offloaded": index.offloaded(src)}
-    info["warnings"] += [f"{ui.size(b)} in {p}, delete it when not needed"
-                         for p, b in local.leftovers().items()]
-    for rel, aside in local.interrupted():
-        info["warnings"].append(
-            f"an offload of ~/{rel} is running or was interrupted; "
-            f"{aside} may hold files that are in no backup. "
-            + ("Compare the two before deleting it"
-               if local.look(rel) else "Repeat the offload to put it back"))
-    if config.settings()["sudo"] and session.saved():
-        info["warnings"].append("the passphrase is still in a plain file; "
-                                "'depot unlock' puts it behind your login "
-                                "password")
-    if state.get("incomplete"):
-        info["warnings"].append("the last backup left out files that it could "
-                                "not read; 'depot backup' lists them")
-    left_out = (skipped(src, state) if args.skipped and src and src.home
-                else None)
-    if args.json:
-        if args.skipped:
-            info["skipped"] = left_out
-        print(json.dumps(info, ensure_ascii=False))
-        return
-    info["offloaded"] = [
-        f"~/{x['path']} (" + (f"{x['missing']} of {ui.count(x['files'])} only "
-                              "remote)" if x["missing"] else "also here)")
-        for x in info["offloaded"]]
-    for key, value in info.items():
-        if not isinstance(value, list):
-            value = [value if isinstance(value, float) else
-                     {True: "yes", False: "no", None: "none yet"}.get(
-                         value, value)]
-        elif key == "warnings":
-            value = [ui.paint(x, ui.YELLOW) for x in value]
-        label = ui.paint(f"{key.replace('_', ' ') + ':':<19}", ui.BOLD)
-        # One item per line, below each other.
-        print(label + f"\n{'':19}".join(map(str, value or ["none"])))
-    if left_out is not None:
-        ui.say("largest items not in the latest backup:")
-        ui.show([f"{ui.size(x['size']):>10}  {'NEW ' if x['new'] else ''}"
-                 f"{x['path']}" for x in left_out] or ["none over 50 MB"], 40)
-
-
-def skipped(src, state):
-    """Largest local folders that the latest backup does not contain."""
-    held = index.listing(None, src.home)
-    absent, _ = local.compare("", held)
-    sizes = sorted(((local.tree_size(HOME / p), p) for p in absent),
-                   reverse=True)
-    known = set(state.get("skipped", []))
-    big = [(b, p) for b, p in sizes if b > 50 * 10**6]
-    if not Options.dry_run:
-        config.write_state(skipped=[p for _, p in big])
-    return [{"path": p, "size": b, "new": p not in known} for b, p in big]
 
 
 def cmd_master(args):
@@ -279,7 +113,9 @@ def cmd_tidy(args):
 
 def cmd_check(args):
     extra = [f"--read-data-subset={args.read}"] if args.read else []
-    connect().run("check", *extra, show=True)
+    restic = connect()
+    restic.snapshots("home")    # soon tells if the storage does not answer
+    restic.run("check", *extra, show=True)
 
 
 def cmd_system(args):
@@ -358,29 +194,24 @@ def cmd_batch(args):
                      parser(), args.yes)
 
 
-def cmd_due(args):
-    if not config.repository():
-        return
-    cfg, last = config.load(), config.read_state().get("last_backup")
-    days = (time.time() - last) / 86400 if last else None
-    texts = [key_warning(cfg)]
-    if cfg["remind_days"] and (days is None or days > cfg["remind_days"]):
-        texts.insert(0, f"{days:.0f} days" if last else "no backup")
-    if any(texts):
-        print(", ".join(filter(None, texts)))
-
-
 def parser():
     p = argparse.ArgumentParser(
-        prog="depot",
-        description="Encrypted remote copy of the home folder",
+        prog="depot", usage="depot [-h] COMMAND ...",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="AI agents: run 'depot guide' first. Exit codes: 0 done, "
-               "1 failed, 2 wrong usage, 3 some files unreadable, 4 locked "
-               "or not approved, 5 needs --yes")
-    sub = p.add_subparsers(dest="command", metavar="COMMAND")
+               "1 failed,\n2 wrong usage, 3 some files unreadable, 4 locked "
+               "or not approved,\n5 needs --yes")
+    listed = ["Encrypted remote copy of the home folder"]
+    sub = p.add_subparsers(dest="command", metavar="COMMAND", prog="depot",
+                           help=argparse.SUPPRESS)
+
+    def group(title):
+        listed.append(f"\n{title}:")
 
     def add(name, func, text, *flags):
-        s = sub.add_parser(name, help=text, description=text)
+        listed.append(textwrap.fill(text, 79, initial_indent=f"  {name:<12}",
+                                    subsequent_indent=" " * 14))
+        s = sub.add_parser(name, description=text)
         s.add_argument("-n", "--dry-run", action="store_true",
                        help="show what would happen, change nothing")
         s.add_argument("--headless", action="store_true",
@@ -393,6 +224,43 @@ def parser():
     place = "from the current folder, or ~/..."
     yes = ("--yes", "confirm without asking")
     as_json = ("--json", "machine-readable output")
+
+    group("Everyday")
+    add("backup", cmd_backup, "save the home folder, deletions included", yes)
+    s = add("pull", cmd_pull, "fetch a path from the backup", yes,
+            ("--delete", "match the latest backup exactly"),
+            ("--with-offloaded", "also fetch offloaded folders below it"),
+            ("--old", "version in the last backup that has it, such as of a "
+             "deleted file, put into ~/restored"))
+    s.add_argument("path", nargs="?", help=f"{place}; default: all of home")
+    s.add_argument("--at", metavar="YYYY-MM-DD", help="version in the last "
+                   "backup up to this day, put into ~/restored")
+    s.add_argument("--to", metavar="DIR", help="target folder for --at "
+                   "and --old")
+    s = add("offload", cmd_offload, "clear a path here but keep it "
+            "remotely for good", yes,
+            ("--everything", "upload files the rules would skip too"),
+            ("--drop-skipped", "delete skipped files without a copy"),
+            ("--remote", "keep a path that is not on this laptop but in the "
+             "latest backup; nothing is uploaded or deleted"),
+            ("--force", "allow settings folders and depot itself"))
+    s.add_argument("path", help=place)
+    s = add("find", browse.find, "search names, offline too", as_json,
+            ("--remote", "only what is not on this laptop"),
+            ("--all", "also list what is inside matching folders"),
+            ("--old", "deleted files instead: in older backups only"))
+    s.add_argument("words", nargs="+")
+    s.add_argument("--limit", type=int, default=100)
+    s = add("ls", browse.ls, "list a folder as backed up", as_json)
+    s.add_argument("path", nargs="?", help=place)
+    s.add_argument("--limit", type=int, default=200)
+    add("status", browse.status, "show the last backup, offloaded folders and "
+        "warnings", as_json,
+        ("--skipped", "also list large items not backed up"))
+
+    group("Occasional")
+    s = add("release", cmd_release, "stop keeping an offloaded path")
+    s.add_argument("path", help=place)
     s = add("init", cmd_init, "connect to a backup, or create one; installs "
             "restic if it is missing", yes,
             ("--new", "create a backup, there is none yet"),
@@ -409,37 +277,11 @@ def parser():
     s.add_argument("--hours", type=float, help="keep it in memory only, for "
                    "so long; 0 saves it. Default: unlock_hours")
     add("lock", cmd_lock, "forget the passphrase on this device")
-    add("backup", cmd_backup, "save the home folder, deletions included", yes)
-    s = add("pull", cmd_pull, "fetch a path from the backup", yes,
-            ("--delete", "match the latest backup exactly"),
-            ("--with-offloaded", "also fetch offloaded folders below it"))
-    s.add_argument("path", nargs="?", help=f"{place}; default: all of home")
-    s.add_argument("--at", metavar="YYYY-MM-DD", help="version in the last "
-                   "backup up to this day, put into ~/restored")
-    s.add_argument("--to", metavar="DIR", help="target folder for --at")
-    s = add("offload", cmd_offload, "clear a path but keep it remotely", yes,
-            ("--everything", "upload files the rules would skip too"),
-            ("--drop-skipped", "delete skipped files without a copy"),
-            ("--remote", "keep a path that is only in the latest backup"),
-            ("--force", "allow settings folders and depot itself"))
-    s.add_argument("path", help=place)
-    s = add("release", cmd_release, "stop keeping an offloaded path")
-    s.add_argument("path", help=place)
-    s = add("find", cmd_find, "search names, offline too", as_json,
-            ("--remote", "only what is not on this laptop"),
-            ("--all", "also list what is inside matching folders"))
-    s.add_argument("words", nargs="+")
-    s.add_argument("--limit", type=int, default=100)
-    s = add("ls", cmd_ls, "list a folder as backed up", as_json)
-    s.add_argument("path", nargs="?", help=place)
-    s.add_argument("--limit", type=int, default=200)
-    add("status", cmd_status, "show backup state as last seen; 'depot "
-        "refresh' updates it", as_json,
-        ("--skipped", "also list large items not backed up"))
-    add("refresh", cmd_refresh, "update the local index")
-    add("master", cmd_master, "make this laptop the master", yes)
-    add("tidy", cmd_tidy, "expire old history")
-    s = add("check", cmd_check, "verify the repository")
+    add("master", cmd_master, "make this laptop, as it is now, the one that "
+        "backs up, in place of the one that made the latest backup", yes)
+    add("tidy", cmd_tidy, "delete old history now; 'backup' does it every "
+        "month")
+    s = add("check", cmd_check, "verify the backup")
     s.add_argument("--read", metavar="5%", help="share of data to download")
     s = add("system", cmd_system, "record, compare or apply system changes",
             yes, as_json,
@@ -450,16 +292,19 @@ def parser():
                         "wildcard. Named items are applied whatever their "
                         "class.")
     s.add_argument("--from", dest="source", metavar="MACHINE")
-    s = add("restic", cmd_restic, "run restic with depot's settings")
-    s.add_argument("args", nargs=argparse.REMAINDER)
+
+    group("For agents and scripts")
     s = add("batch", cmd_batch, "preview several commands, ask once for all "
             "of them, then run them in order", yes)
     s.add_argument("commands", nargs="*", metavar="'COMMAND ARG...'",
                    help="one quoted argument each; lines from stdin if none")
     s = add("guide", cmd_guide, "instructions for AI agents; read this first")
     s.add_argument("topic", nargs="?", help="new-laptop or recovery")
-    add("due", cmd_due, "short text for a status bar if the last backup is "
+    add("due", browse.due, "short text for a status bar if the last backup is "
         "older than remind_days or the storage key expires; else nothing")
+    s = add("restic", cmd_restic, "run restic with depot's settings")
+    s.add_argument("args", nargs=argparse.REMAINDER)
+    p.description = "\n".join(listed)
     return p
 
 

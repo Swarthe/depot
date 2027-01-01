@@ -64,7 +64,7 @@ echo OK; echo "D $(head -n 1 {queue})"
         self.assertIn("--headless", self.a("backup", code=4))
         self.a("backup", "--headless")
         self.assertEqual(self.asked(), 1)
-        self.a("refresh")                       # still open
+        self.a("pull", "-n")                    # still open
         self.a("lock")
         self.a("find", "letter")
         self.assertEqual(self.asked(), 0)
@@ -73,7 +73,8 @@ echo OK; echo "D $(head -n 1 {queue})"
         self.types("login word")
         self.sealed.parent.mkdir()
         self.sealed.write_text("an old one")
-        self.assertIn("depot unlock", self.a("refresh", "--headless", code=4))
+        self.assertIn("depot unlock",
+                      self.a("pull", "-n", "--headless", code=4))
         self.a("lock")
         self.types("login word", PASSPHRASE, "login word")
         self.assertIn("has changed", self.a("unlock", "--headless"))
@@ -85,7 +86,7 @@ echo OK; echo "D $(head -n 1 {queue})"
         self.a("lock")
         self.types("guess")
         self.assertIn("not approved",
-                      self.a("refresh", "--headless", code=4))
+                      self.a("pull", "-n", "--headless", code=4))
 
     def test_every_time_and_back(self):
         config = self.conf / "config.toml"
@@ -93,15 +94,15 @@ echo OK; echo "D $(head -n 1 {queue})"
         self.types(PASSPHRASE, "login word")
         self.a("unlock", "--headless")
         self.asked()
-        self.a("refresh", "--headless")
-        self.a("refresh", "--headless")
+        self.a("restic", "snapshots", "--headless")
+        self.a("restic", "snapshots", "--headless")
         self.assertEqual(self.asked(), 2)
         self.assertFalse(self.key.exists())
         config.write_text(self.plain)
         self.types(PASSPHRASE)
         self.a("unlock", "--headless")
         self.assertTrue(self.saved.exists())
-        self.a("refresh")
+        self.assertIn("no backup yet", self.a("pull", "-n", code=1))
 
     def test_init_goes_on_without_it(self):
         self.a("disconnect", "--yes")

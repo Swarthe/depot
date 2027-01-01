@@ -4,7 +4,7 @@ import shlex
 import time
 from datetime import date, datetime, timedelta, timezone
 
-from depot import config, consent, host, index, local, system, ui
+from depot import config, consent, fetch, host, index, local, system, ui
 from depot.config import HOME, DepotError, Options
 from depot.index import within
 from depot.restic import HOST, root_tag
@@ -14,6 +14,8 @@ ROOT_FILES = ("save the system files that only root can read; they are new or "
               "have changed")
 CLEAR = ("Clear ~/{} from this laptop? The backup is then the only copy that "
          "depot knows of.")
+# Days between automatic tidies. They rewrite little, as networks are slow.
+TIDY, REWRITE = 30, ("--max-repack-size", "500M")
 
 
 def backup(restic, yes=False):
@@ -55,6 +57,10 @@ def backup(restic, yes=False):
     days = restic.cfg["remind_days"]
     ui.say("backed up" + (f"; the next one is due in {days} days" if days
                           else ""))
+    if complete:
+        tidy_if_due(restic)
+    if warning := local.low_space():
+        ui.say("warning:", warning)
     return complete
 
 
@@ -91,9 +97,8 @@ def record(machine):
 
 
 def check_deletions(restic, before, src, ask, yes):
-    known = {p for p, copies in index.held(restic, src).items()
-             if any(local.same(before.get(p), e) for e in copies)}
-    lost = {t: v for t, v in local.gone(before, known).items() if v[0]}
+    kept = kept_for_good(restic, src, before)
+    lost = {t: v for t, v in local.gone(before, kept).items() if v[0]}
     if not lost:
         return
     files = sum(n for n, _ in lost.values())
@@ -105,11 +110,17 @@ def check_deletions(restic, before, src, ask, yes):
              for top, (n, b) in ranked])
     if not ask and files <= 200 and volume <= 10**9:
         return
-    ui.say("To keep a path remotely for good, cancel and run "
+    ui.say("To keep one of these remotely for good, cancel and run "
            "'depot offload --remote PATH'.")
     ui.confirm(f"Record {ui.count(files)} ({ui.size(volume)}) as deleted?",
                yes)
     ui.dry("these would be recorded as deleted")
+
+
+def kept_for_good(restic, src, entries):
+    """Paths of which an offload keeps the same version as 'entries'."""
+    return {p for p, copies in index.held(restic, src).items()
+            if any(local.same(entries.get(p), e) for e in copies)}
 
 
 def report_growth(before, after):
@@ -132,8 +143,13 @@ def report_growth(before, after):
 def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
             force=False):
     local.put_back(rel)
+    src = index.refresh(restic)
+    remote = not_here(restic, src, rel)
+    if rel and local.look(rel) is None:
+        missing(restic, src, rel, remote)
+        return
     local.removable(rel, force)
-    note_absent(restic, rel)
+    note_absent(rel, remote)
     if Options.dry_run:
         preview_offload(restic, rel, everything, drop_skipped, yes)
         return
@@ -185,21 +201,39 @@ def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
            f"    depot pull {shlex.quote(str(HOME / rel))}")
 
 
-def note_absent(restic, rel):
+def not_here(restic, src, rel):
+    """Files under rel that only the latest backup has: not this laptop, and
+    no offload, so the next backup would record them as deleted."""
+    if not src.home:
+        return []
+    entries = index.listing(restic, src.home)
+    kept = kept_for_good(restic, src, entries)
+    return [e for p, e in entries.items()
+            if e.type != "dir" and within(p, rel) and p not in kept
+            and local.look(p) is None]
+
+
+def missing(restic, src, rel, remote):
+    """The path to offload is not on this laptop: say what can be done."""
+    if not remote and any(within(p, rel) for p in index.held(restic, src)):
+        ui.say(f"~/{rel} is already offloaded; nothing to do")
+        return
+    raise DepotError(
+        f"~/{rel} is not on this laptop" + (
+            "; to keep its online copy for good:\n    depot offload --remote "
+            f"{shlex.quote(str(HOME / rel))}" if remote else
+            " and not in the latest backup\n"
+            + fetch.deleted_hint(rel.rpartition("/")[2])))
+
+
+def note_absent(rel, remote):
     """Point out files that only the latest backup has: this offload does not
     keep them, and the next backup records them as deleted."""
-    src = index.refresh(restic)
-    if not src.home:
-        return
-    kept = index.held(restic, src)
-    absent = [e for p, e in index.listing(restic, src.home).items()
-              if e.type != "dir" and within(p, rel) and p not in kept
-              and local.look(p) is None]
-    if absent:
-        ui.say(f"note: the latest backup also has {ui.count(len(absent))} "
-               f"({ui.size(sum(e.size for e in absent))}) of ~/{rel} that this "
+    if remote:
+        ui.say(f"note: the latest backup also has {ui.count(len(remote))} "
+               f"({ui.size(sum(e.size for e in remote))}) of ~/{rel} that this "
                "laptop lacks. This does not keep them for good:")
-        ui.show([e.path for e in absent])
+        ui.show([e.path for e in remote])
         ui.say("to keep them too, first run:\n    depot offload --remote "
                f"{shlex.quote(str(HOME / rel))}")
 
@@ -290,16 +324,57 @@ def master(restic, yes=False):
 
 
 def tidy(restic):
-    """Apply retention. Offloaded paths are never touched."""
-    cfg, dry = restic.cfg, ["--dry-run"] if Options.dry_run else []
-    now = datetime.now(timezone.utc)
-    done = [s for s in restic.snapshots("released")
-            if now.date() - s.released > timedelta(days=365)]
+    """Apply retention now, whatever the settings keep."""
+    cfg, done = restic.cfg, long_released(restic)
     consent.approve("delete backup history for good, except "
                     f"{cfg['keep_daily']} daily, {cfg['keep_weekly']} weekly "
                     f"and {cfg['keep_monthly']} monthly backups",
                     [f"also {ui.count(len(done), 'backup')} of folders "
                      "released over a year ago"] if done else [])
+    expire(restic, done, show=True)
+    if not ui.dry("nothing was removed; more would be freed than shown, since "
+                  "the last step ignores the backups listed above"):
+        config.write_state(last_tidy=time.time())
+
+
+def tidy_if_due(restic):
+    """Once a month without asking, so only if the settings keep at least
+    what depot does by default: a program could have changed them."""
+    last = config.read_state().get("last_tidy")
+    if not last:
+        config.write_state(last_tidy=time.time())
+        return
+    if time.time() - last < TIDY * 86400:
+        return
+    if low := [k for k in ("keep_daily", "keep_weekly", "keep_monthly")
+               if restic.cfg[k] < config.DEFAULTS[k]]:
+        ui.say(f"warning: old history was not tidied, since {' and '.join(low)}"
+               " in config.toml is below depot's default; for that, run "
+               "'depot tidy'")
+        return
+    ui.say("tidying old history, as every month")
+    try:
+        before = len(restic.snapshots("home"))
+        expire(restic, long_released(restic), limits=REWRITE)
+        gone = before - len(restic.snapshots("home"))
+    except DepotError as e:
+        ui.say("warning: old history could not be tidied; the next backup "
+               f"tries again. {e}")
+        return
+    config.write_state(last_tidy=time.time())
+    ui.done("old history", f"{ui.count(gone, 'backup')} removed")
+
+
+def long_released(restic):
+    today = datetime.now(timezone.utc).date()
+    return [s for s in restic.snapshots("released")
+            if today - s.released > timedelta(days=365)]
+
+
+def expire(restic, done, show=False, limits=()):
+    """Offloaded paths are never touched. 'done' goes too."""
+    cfg, dry = restic.cfg, ["--dry-run"] if Options.dry_run else []
+    now = datetime.now(timezone.utc)
     # A released copy inside a whole backup follows its retention from now.
     for s in done:
         if "home" in s.tags:
@@ -310,14 +385,12 @@ def tidy(restic):
                "--keep-tag", "released",
                "--keep-daily", str(cfg["keep_daily"]),
                "--keep-weekly", str(cfg["keep_weekly"]),
-               "--keep-monthly", str(cfg["keep_monthly"]), *dry, show=True)
+               "--keep-monthly", str(cfg["keep_monthly"]), *dry, show=show)
     old = [s.id for s in done if "home" not in s.tags]
     old += [s.id for s in restic.snapshots("pending")
             if now - s.time > timedelta(days=7)]
     if restic.snapshots("home"):
         old += [s.id for s in restic.snapshots("seed")]
     if old:
-        restic.run("forget", *old, *dry, show=True)
-    restic.run("prune", *dry, show=True)
-    ui.dry("nothing was removed; more would be freed than shown, since the "
-           "last step ignores the backups listed above")
+        restic.run("forget", *old, *dry, show=show)
+    restic.run("prune", *limits, *dry, show=show)

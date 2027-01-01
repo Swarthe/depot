@@ -32,10 +32,16 @@ for agent in "$HOME/.claude" "$HOME/.codex"; do
     fi
 done
 
-command -v python3 >/dev/null || echo "Install Python 3.11 or newer first."
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null ||
+    echo "Install Python 3.11 or newer first."
 echo "depot is in $app"
+if [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/depot/config.toml" ]; then
+    next="Already connected; to see the state:" command=status
+else
+    next="Next:" command=init
+fi
 case ":$PATH:" in
-    *":$HOME/.local/bin:"*) echo "Next: depot init" ;;
-    *) echo "Next: ~/.local/bin/depot init"
+    *":$HOME/.local/bin:"*) echo "$next depot $command" ;;
+    *) echo "$next ~/.local/bin/depot $command"
        echo "Add ~/.local/bin to PATH to type just 'depot'." ;;
 esac

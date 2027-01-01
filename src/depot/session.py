@@ -94,16 +94,16 @@ def _kept():
     return None if not out or out.returncode else out.stdout.decode()
 
 
-def passphrase():
+def passphrase(ask=True):
     """The passphrase, or None if restic's own variables provide it."""
     global _typed
     if _provided():
         return None
     word = _kept()
     cfg = config.settings()
-    if word is None and cfg["sudo"] and vault.FILE.exists():
+    if ask and word is None and cfg["sudo"] and vault.FILE.exists():
         word = opened(cfg["unlock_hours"])
-    if word is None and not host.keyring():
+    if ask and word is None and not host.keyring():
         word = _typed = ui.secret("Backup passphrase")
     if word is None:
         raise Locked("locked: run 'depot unlock'")

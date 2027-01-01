@@ -34,7 +34,8 @@ names_only = []
 # Expiry date of the storage key, for a warning 30 days ahead.
 key_expires = ""
 
-# History that 'depot tidy' keeps.
+# History to keep. 'depot backup' deletes the rest once a month, unless one of
+# these is lower than here; then only 'depot tidy' does, with your password.
 keep_daily = 7
 keep_weekly = 4
 keep_monthly = 12

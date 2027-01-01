@@ -67,6 +67,11 @@ exit $code
         b("offload", "--remote", "video/project")
         b("pull", "video/project/raw.mov")
         self.assertNotIn("note:", b("offload", "video/project", "-n"))
+        b("offload", "video/project", "--yes")
+        self.assertIn("already offloaded", b("offload", "video/project"))
+        (self.a.home / "document/letter.txt").unlink()
+        self.assertIn("offload --remote", self.a(
+            "offload", "document/letter.txt", "--yes", code=1))
 
     def test_cut_while_clearing(self):
         """Killed after the folder was moved, before it was checked."""

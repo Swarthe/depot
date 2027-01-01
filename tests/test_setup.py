@@ -99,12 +99,12 @@ class Init(Case):
         self.assertIn("4 hours", c("unlock", "--headless", "--hours", "4"))
         self.assertFalse(saved.exists())        # in memory only from now on
         self.assertTrue((self.base / "key").exists())
-        c("refresh")
+        c("pull", "-n")
         self.assertIn("locked", c("lock"))
-        self.assertIn("depot unlock", c("refresh", code=4))
+        self.assertIn("depot unlock", c("pull", "-n", code=4))
         self.assertIn("saved in", c("unlock", "--headless"))
         saved.write_text("an old one")
-        self.assertIn("wrong passphrase; run", c("refresh", code=4))
+        self.assertIn("wrong passphrase; run", c("pull", "-n", code=4))
 
     def test_saved_files(self):
         c, kit = self.fresh("c"), self.base / "kit"
@@ -196,6 +196,7 @@ class Install(Case):
         out = subprocess.run(["sh", folder / "install.sh", *args],
                              env=self.a.env, capture_output=True, text=True)
         self.assertEqual(out.returncode, code, out.stderr)
+        return out.stdout
 
     def test_the_clone_can_go(self):
         self.a.program("systemctl", "")
@@ -212,7 +213,11 @@ class Install(Case):
         self.install(clone, code=1)
         self.assertTrue((app / "other").exists())
         shutil.rmtree(app)
-        self.install(clone)
+        settings = self.a.home / ".config/depot/config.toml"
+        settings.rename(settings.with_suffix(".away"))
+        self.assertIn("depot init", self.install(clone))
+        settings.with_suffix(".away").rename(settings)
+        self.assertIn("depot status", self.install(clone))
         (app / "src/depot/gone.py").touch()
         self.install(clone)                     # an update
         self.assertFalse((app / "src/depot/gone.py").exists())

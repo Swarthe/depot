@@ -21,11 +21,11 @@ another laptop, then phone backup over adb into a repository of its own.
 
 ## Layout
 
-- `bin/depot`: entry script, symlinked as `depot`; must run on a fresh Arch
-  with nothing but Python; `init` installs restic. `bin/askpass`: window for
-  sudo.
-- `src/depot/cli.py`: commands. `ops.py`: backup, offload, release, tidy.
-  `fetch.py`: every kind of pull. `batch.py`: several commands, one approval.
+- `bin/depot`: entry script; must run on a fresh Arch with nothing but Python.
+  `bin/askpass`: window for sudo.
+- `src/depot/cli.py`: options and short commands. `browse.py`: find, ls, status,
+  due. `ops.py`: backup, offload, release, tidy. `fetch.py`: every kind of pull.
+  `batch.py`: several commands, one approval.
   `restic.py`: restic calls and snapshot tags. `index.py`: cached listings.
   `local.py`: local checks and deletion. `session.py`: passphrase, saved, in
   root's file (`vault.py`) or in the kernel keyring. `progress.py`: progress
@@ -63,9 +63,12 @@ another laptop, then phone backup over adb into a repository of its own.
   and moves local files that it replaces to trash. Never restore into home
   directly: a killed restic leaves files of full size with wrong content.
   `OWN` in `fetch.py` is never pulled along with a folder.
+- `find`, `ls` and `status` go through `index.latest`, which meanwhile asks the
+  storage for a newer list, and never asks for a password.
 - System changes and permanent deletion go through `consent.approve`, which
-  `--yes` must never bypass. Call it and `ui.confirm` before the `ui.dry` check,
-  so that `batch` can collect them in the preview.
+  `--yes` must never bypass. The one exception is the monthly tidy in `backup`,
+  which never keeps less than the default settings. Call it and `ui.confirm`
+  before the `ui.dry` check, so that `batch` can collect them in the preview.
 - The daily key cannot erase old object versions; replaced versions expire
   after 90 days. An admin `scw` login on the same laptop can erase them.
 - Used mostly through agents, mainly Claude Code, but tied to none: every

@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from datetime import date, datetime
 from functools import cached_property
@@ -14,7 +15,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 from depot import config, progress, session, ui
-from depot.config import (CONFIG, HOME, RULES, DepotError, Locked,
+from depot.config import (CACHE, CONFIG, HOME, RULES, DepotError, Locked,
                           Options)
 
 HOST = "depot"
@@ -22,10 +23,11 @@ HOST = "depot"
 LOCKED, WRONG, INTERRUPTED = 11, 12, 130
 # Seconds without an answer until depot says so, and until it gives up
 NOTICE, PATIENCE = 10, 60
+SILENT = CACHE / "silent"   # made when the storage did not answer a question
 # Cannot change the repository or local files; the rest needs approval.
 HARMLESS = ("cat", "check", "diff", "dump", "find", "help", "list", "ls",
             "mount", "snapshots", "stats", "version")
-READ_ONLY = ("cat", "check", "ls", "restore", "snapshots")
+READ_ONLY = ("cat", "check", "find", "ls", "restore", "snapshots")
 
 
 def rule_args():
@@ -98,6 +100,14 @@ class Snapshot:
         return date.fromisoformat(self._tag("on") or f"{self.time:%F}")
 
 
+def parse(found):
+    """Snapshots from restic's list, oldest first."""
+    return sorted((Snapshot(s["id"], s.get("original") or s["id"],
+                            datetime.fromisoformat(s["time"]),
+                            s.get("tags") or []) for s in found or []),
+                  key=lambda s: s.time)
+
+
 def root_tag(rel):
     return "at=" + quote(os.fsencode(rel))
 
@@ -108,8 +118,9 @@ def escape(rel):
 
 
 class Restic:
-    def __init__(self, cfg, password=None, keys=None):
+    def __init__(self, cfg, password=None, keys=None, lock=True):
         self.cfg = cfg
+        self.lock = lock            # needless for a mere look
         self.keys = keys
         self.password = password
         self._snapshots = None      # until a command may change them
@@ -128,7 +139,9 @@ class Restic:
             env.setdefault("RESTIC_PROGRESS_FPS", "0.0083")  # every 2 min
         return env
 
-    def _call(self, cmd, show, timeout=None):
+    @contextlib.contextmanager
+    def _access(self):
+        """The environment for restic, and the files to pass on."""
         # The passphrase goes through a pipe, not the environment.
         env, pipe = self.env, None
         if self.password is not None:
@@ -138,30 +151,34 @@ class Restic:
             env = env | {"RESTIC_PASSWORD_FILE": f"/dev/fd/{pipe}"}
             env.pop("RESTIC_PASSWORD", None)
         try:
-            if isinstance(show, str):
-                return self._follow([*cmd, "--json"], show, env, pipe)
-            to = None if show else subprocess.PIPE
-            how = {"env": env, "cwd": HOME, "stdout": to, "stderr": to,
+            yield {"env": env, "cwd": HOME,
                    "pass_fds": (pipe,) if pipe else ()}
-            return (patient(cmd, timeout, **how) if timeout else
-                    subprocess.run(cmd, **how))
+        finally:
+            if pipe:
+                os.close(pipe)
+
+    def _call(self, cmd, show, timeout=None):
+        try:
+            with self._access() as how:
+                if isinstance(show, str):
+                    return self._follow([*cmd, "--json"], show, how)
+                to = None if show else subprocess.PIPE
+                how |= {"stdout": to, "stderr": to}
+                return (patient(cmd, timeout, **how) if timeout else
+                        subprocess.run(cmd, **how))
         except FileNotFoundError:
             raise DepotError("restic is not installed; 'depot init' can "
                              "do it") from None
         except subprocess.TimeoutExpired:
             raise DepotError(f"no answer from {self.cfg['repository']}; "
                              "check the network and the address") from None
-        finally:
-            if pipe:
-                os.close(pipe)
 
-    def _follow(self, cmd, name, env, pipe):
+    def _follow(self, cmd, name, how):
         """Like subprocess.run, with depot's own progress display."""
         if progress.live():
-            env = env | {"RESTIC_PROGRESS_FPS": "4"}
-        with subprocess.Popen(cmd, env=env, cwd=HOME, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT,
-                              pass_fds=(pipe,) if pipe else ()) as job:
+            how["env"] = how["env"] | {"RESTIC_PROGRESS_FPS": "4"}
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, **how) as job:
             try:
                 summary, failure = progress.follow(job.stdout, name)
             except BaseException as e:
@@ -188,7 +205,7 @@ class Restic:
         line, for commands that report it."""
         if args and args[0] not in READ_ONLY:
             self._snapshots = None
-        cmd = ["restic"]
+        cmd = ["restic"] if self.lock else ["restic", "--no-lock"]
         if self.cfg["limit_upload"]:
             cmd += ["--limit-upload", str(self.cfg["limit_upload"])]
         sys.stdout.flush()
@@ -225,11 +242,46 @@ class Restic:
             found = next(self.json_lines(
                 "snapshots", "--host", HOST,
                 timeout=None if self._answered else PATIENCE), None)
-            snaps = [Snapshot(s["id"], s.get("original") or s["id"],
-                              datetime.fromisoformat(s["time"]),
-                              s.get("tags") or []) for s in found or []]
-            self._snapshots = sorted(snaps, key=lambda s: s.time)
+            self._snapshots = parse(found)
+            SILENT.unlink(missing_ok=True)
         return [s for s in self._snapshots if tag in s.tags]
+
+    @contextlib.contextmanager
+    def asking(self, seconds):
+        """Ask for the snapshots while the caller does something else. Gives a
+        function that waits for the rest of the time; it returns what went
+        wrong, or None once snapshots() knows the answer."""
+        end = time.monotonic() + seconds
+        cmd = ["restic", "--no-lock", "snapshots", "--host", HOST, "--json"]
+        try:
+            with self._access() as how:
+                job = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, **how)
+        except FileNotFoundError:
+            yield lambda: "restic is not installed"
+            return
+
+        def answer():
+            try:
+                out, _ = job.communicate(
+                    timeout=max(end - time.monotonic(), 0.5))
+                if job.returncode == WRONG:
+                    return "wrong passphrase"
+                if not job.returncode:
+                    self._snapshots = parse(json.loads(out))
+                    return None
+            except subprocess.TimeoutExpired:
+                pass
+            SILENT.parent.mkdir(parents=True, exist_ok=True)
+            SILENT.touch()
+            return "no answer from the storage"
+
+        try:
+            yield answer
+        finally:
+            if job.poll() is None:
+                job.kill()
+            job.communicate()
 
     def backup(self, rel, *tags, rules=True, name=None):
         """Back up a path; returns the snapshot and whether all was read."""

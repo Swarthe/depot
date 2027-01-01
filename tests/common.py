@@ -74,7 +74,6 @@ class Laptop:
         return os.path.lexists(self.home / rel)
 
     def remote(self):
-        self("refresh")
         out = self("find", "", "--all", "--json", "--limit", "100000")
         return {r["path"] for r in json.loads(out)}
 
