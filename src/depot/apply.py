@@ -189,6 +189,9 @@ def _apply(source, here, only, extra, upgrade, yes):
 
     plan = replan()
     show(plan, system.BASE / source)
+    if only and not (plan.automatic() or plan.waits or plan.manual):
+        ui.say(f"nothing to do for {', '.join(only)}: not in the record, or "
+               "already the same here")
     if not plan.automatic() and not upgrade:
         return
     if upgrade:

@@ -13,12 +13,15 @@ from functools import cached_property
 from pathlib import Path
 from urllib.parse import quote, unquote
 
-from depot import config, progress, session
-from depot.config import CONFIG, HOME, RULES, DepotError, Options
+from depot import config, progress, session, ui
+from depot.config import (CONFIG, HOME, RULES, DepotError, Locked,
+                          Options)
 
 HOST = "depot"
 # Exit codes of restic
 LOCKED, WRONG, INTERRUPTED = 11, 12, 130
+# Seconds without an answer until depot says so, and until it gives up
+NOTICE, PATIENCE = 10, 60
 # Cannot change the repository or local files; the rest needs approval.
 HARMLESS = ("cat", "check", "diff", "dump", "find", "help", "list", "ls",
             "mount", "snapshots", "stats", "version")
@@ -31,6 +34,31 @@ def rule_args():
     return [x for f in files if f.exists()
             for x in ("--exclude-file", str(f))] + [
         "--exclude-caches", "--exclude-if-present", ".nobackup"]
+
+
+def last_words(data):
+    """restic's messages, which are JSON lines after some commands."""
+    lines = (data or b"").decode(errors="replace").splitlines()
+    for i, line in enumerate(lines):
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            lines[i] = json.loads(line)["message"]
+    return "\n".join(lines)
+
+
+def patient(cmd, timeout, **kwargs):
+    """Like subprocess.run, but says when there is no answer for a while."""
+    with subprocess.Popen(cmd, **kwargs) as job:
+        try:
+            try:
+                out = job.communicate(timeout=min(NOTICE, timeout))
+            except subprocess.TimeoutExpired:
+                ui.say("no answer yet from the storage; still trying",
+                       stream=sys.stderr)
+                out = job.communicate(timeout=max(timeout - NOTICE, 0))
+        except BaseException:
+            job.kill()
+            raise
+    return subprocess.CompletedProcess(cmd, job.returncode, *out)
 
 
 def own_folder(address):
@@ -85,6 +113,7 @@ class Restic:
         self.keys = keys
         self.password = password
         self._snapshots = None      # until a command may change them
+        self._answered = False
 
     @cached_property
     def env(self):
@@ -95,7 +124,7 @@ class Restic:
         if self.password is None:
             self.password = session.passphrase()
         env["RESTIC_REPOSITORY"] = self.cfg["repository"]
-        if not sys.stdout.isatty():
+        if not progress.live():
             env.setdefault("RESTIC_PROGRESS_FPS", "0.0083")  # every 2 min
         return env
 
@@ -111,11 +140,11 @@ class Restic:
         try:
             if isinstance(show, str):
                 return self._follow([*cmd, "--json"], show, env, pipe)
-            return subprocess.run(
-                cmd, env=env, cwd=HOME, timeout=timeout,
-                pass_fds=(pipe,) if pipe else (),
-                stdout=None if show else subprocess.PIPE,
-                stderr=None if show else subprocess.PIPE)
+            to = None if show else subprocess.PIPE
+            how = {"env": env, "cwd": HOME, "stdout": to, "stderr": to,
+                   "pass_fds": (pipe,) if pipe else ()}
+            return (patient(cmd, timeout, **how) if timeout else
+                    subprocess.run(cmd, **how))
         except FileNotFoundError:
             raise DepotError("restic is not installed; 'depot init' can "
                              "do it") from None
@@ -136,6 +165,9 @@ class Restic:
             try:
                 summary, failure = progress.follow(job.stdout, name)
             except BaseException as e:
+                if isinstance(e, KeyboardInterrupt):
+                    print("\nstopping, which can take some seconds", end="",
+                          file=sys.stderr, flush=True)
                 # Ctrl+C reaches restic as well. It may first finish what it
                 # is sending; a lock that it leaves is removed by the next run.
                 for stop, wait in ((None, 5 * isinstance(e, KeyboardInterrupt)),
@@ -161,29 +193,38 @@ class Restic:
             cmd += ["--limit-upload", str(self.cfg["limit_upload"])]
         sys.stdout.flush()
         out = self._call([*cmd, *args], show, timeout)
+        self._answered = True
         if out.returncode == LOCKED and LOCKED not in ok:
             # Only removes locks whose process is gone, e.g. after a cut.
             self._call(["restic", "unlock"], False)
-            out = self._call([*cmd, "--retry-lock", "2m", *args], show)
+            out = self._call([*cmd, *args], show)
+            if out.returncode == LOCKED:
+                ui.say("another depot command is using the backup; waiting "
+                       "up to 2 minutes for it to finish", stream=sys.stderr)
+                out = self._call([*cmd, "--retry-lock", "2m", *args], show)
         if out.returncode not in ok:
-            detail = (out.stderr or b"").decode(errors="replace")
+            if out.returncode == WRONG:
+                raise Locked("wrong passphrase; run 'depot unlock' to type "
+                             "it again")
             hint = ("\nif no other depot is running, use: depot restic "
-                    "unlock --remove-all" if out.returncode == LOCKED else
-                    "\nrun 'depot unlock' to type the passphrase again"
-                    if out.returncode == WRONG else "")
-            raise DepotError(f"restic {args[0]} failed (exit "
-                             f"{out.returncode}) {detail}".strip() + hint)
+                    "unlock --remove-all" if out.returncode == LOCKED else "")
+            raise DepotError(
+                f"restic {args[0]} failed (exit {out.returncode}) "
+                f"{last_words(out.stderr)}".strip() + hint)
         return out
 
-    def json_lines(self, *args, ok=(0,)):
+    def json_lines(self, *args, ok=(0,), timeout=None):
         """Parsed one by one: a listing of the home folder is large."""
-        out = self.run(*args, "--json", ok=ok)
+        out = self.run(*args, "--json", ok=ok, timeout=timeout)
         return (json.loads(x) for x in io.BytesIO(out.stdout) if x.strip())
 
     def snapshots(self, tag):
         """Snapshots with this tag, oldest first."""
         if self._snapshots is None:
-            found = next(self.json_lines("snapshots", "--host", HOST), None)
+            # The first thing that most commands ask the storage.
+            found = next(self.json_lines(
+                "snapshots", "--host", HOST,
+                timeout=None if self._answered else PATIENCE), None)
             snaps = [Snapshot(s["id"], s.get("original") or s["id"],
                               datetime.fromisoformat(s["time"]),
                               s.get("tags") or []) for s in found or []]

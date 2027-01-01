@@ -16,8 +16,8 @@ The rest of this file is for changing depot itself. To set it up or use it:
 
 ## State
 
-Ready for the first real upload. Next: a test restore on another laptop, then
-phone backup over adb into a repository of its own.
+In use: the first upload is done and was checked. Next: a test restore on
+another laptop, then phone backup over adb into a repository of its own.
 
 ## Layout
 

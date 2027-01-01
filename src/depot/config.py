@@ -59,6 +59,10 @@ class DepotError(Exception):
     code = 1
 
 
+class Usage(DepotError):
+    code = 2
+
+
 class Locked(DepotError):
     code = 4
 

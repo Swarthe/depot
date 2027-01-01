@@ -55,8 +55,7 @@ def result(m):
     def get(key):
         return m.get(key, 0)
     if "data_added" not in m:       # a restore
-        return (f"{ui.size(get('bytes_restored'))} in "
-                f"{get('files_restored')} files")
+        return ui.size(get("bytes_restored"))
     new = ui.size(get("data_added_packed") or get("data_added"))
     return (f"{ui.size(get('total_bytes_processed'))}, {new} "
             + ("would be uploaded" if Options.dry_run else

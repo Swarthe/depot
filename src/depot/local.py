@@ -26,7 +26,8 @@ def relative(arg):
     try:
         return str(path.relative_to(HOME))
     except ValueError:
-        raise DepotError(f"{arg} is outside {HOME}") from None
+        hint = "" if os.path.isabs(arg) else f"; did you mean ~/{arg}?"
+        raise DepotError(f"{path} is outside {HOME}{hint}") from None
 
 
 def look(rel):

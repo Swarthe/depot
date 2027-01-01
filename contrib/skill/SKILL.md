@@ -4,10 +4,11 @@ description: Find, fetch, back up or clear the user's personal files with depot,
 ---
 
 Start with `depot status --json`; if it says "not connected", see "Connecting"
-below. `depot COMMAND --help` lists options. Work from names, sizes and dates;
-do not open personal files unless asked. If the shell does not find `depot`, use
-`~/.local/bin/depot`. If `~/.config/depot/notes.md` exists, read it: it is the
-user's own advice.
+below. It shows the last known state; `depot refresh` updates it. Paths in
+`--json` start at home: put `~/` in front. `depot COMMAND --help` lists options.
+Work from names, sizes and dates; do not open personal files unless asked. If
+the shell does not find `depot`, use `~/.local/bin/depot`. If
+`~/.config/depot/notes.md` exists, read it: it is the user's own advice.
 
 | Task | Command |
 |---|---|
@@ -17,6 +18,7 @@ user's own advice.
 | Browse, sizes | `depot ls [PATH]`, one level, with the total size of each folder |
 | Fetch | `depot pull PATH` |
 | Old version | `depot pull PATH --at YYYY-MM-DD`, lands in `~/restored` |
+| Deleted file | `depot restic find -i '*NAME*'` lists the backups that have it, then as above |
 | Save everything | `depot backup --headless`: a window may ask for the login password, to save root-only system files; the user can cancel it and the backup goes on |
 | What is not backed up | `depot status --skipped`: items over 50 MB; the rules are in depot's `rules/exclude.txt` and `~/.config/depot/exclude.txt` |
 | Free space | `depot offload PATH`, never `rm` |
@@ -56,9 +58,11 @@ the login password if programs have to be installed. Say so before you run it.
 - Exit code 5 means that the last step was not done and the user has to agree to
   what was printed. Repeat with `--yes` only if they do. If they already agreed
   to the preview, add `--yes` at once.
-- Exit code 4 with "locked": repeat the command with `--headless` if it says so,
-  otherwise run `depot unlock --headless`. With "not approved" or a cancelled
-  window: stop and ask.
+- Exit code 3 means that the backup was made, but without the files named in its
+  warnings. Tell the user which.
+- Exit code 4 with "locked" or "wrong passphrase": repeat the command with
+  `--headless` if it says so, otherwise run `depot unlock --headless`. With "not
+  approved" or a cancelled window: stop and ask.
 - Use `--force` only with explicit agreement.
 - `system apply`, `tidy`, `release`, `--drop-skipped` and changing `depot
   restic` commands need the user's login password. Add `--headless`: a window

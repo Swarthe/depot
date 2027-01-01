@@ -84,9 +84,13 @@ class Progress(Case):
         self.a.write("document/secret").chmod(0)
         out = self.a("backup", code=3)
         self.assertIn("document/secret", out)
-        self.assertIn("some files could not be read", out)
+        self.assertIn("could not be read and are not in this backup", out)
         self.assertIn("home folder: ", out)
         self.assertIn("next one is due in 7 days", out)
+        self.assertIn("left out files", self.a("status"))
+        (self.a.home / "document/secret").chmod(0o600)
+        self.backup()
+        self.assertIn("warnings:          none", self.a("status"))
 
 
 if __name__ == "__main__":

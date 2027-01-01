@@ -73,7 +73,7 @@ echo OK; echo "D $(head -n 1 {queue})"
         self.types("login word")
         self.sealed.parent.mkdir()
         self.sealed.write_text("an old one")
-        self.assertIn("depot unlock", self.a("refresh", "--headless", code=1))
+        self.assertIn("depot unlock", self.a("refresh", "--headless", code=4))
         self.a("lock")
         self.types("login word", PASSPHRASE, "login word")
         self.assertIn("has changed", self.a("unlock", "--headless"))

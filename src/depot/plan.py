@@ -337,12 +337,12 @@ def show(plan, record):
     ui.say("can be applied automatically:")
     items = [f"enable the [{r}] repository" for r in plan.repos]
     if plan.packages:
-        items.append(f"install {len(plan.packages)} packages: "
+        items.append(f"install {ui.count(len(plan.packages), 'package')}: "
                      + " ".join(plan.packages))
     if plan.helper:
         items.append("build paru, for AUR packages")
     if plan.aur:
-        items.append(f"install {len(plan.aur)} AUR packages: "
+        items.append(f"install {ui.count(len(plan.aur), 'AUR package')}: "
                      + " ".join(plan.aur))
     items += [f"{'replace' if os.path.lexists(p) else 'add    '} {p}"
               for p in plan.files]

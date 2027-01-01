@@ -104,7 +104,7 @@ class Init(Case):
         self.assertIn("depot unlock", c("refresh", code=4))
         self.assertIn("saved in", c("unlock", "--headless"))
         saved.write_text("an old one")
-        self.assertIn("type the passphrase again", c("refresh", code=1))
+        self.assertIn("wrong passphrase; run", c("refresh", code=4))
 
     def test_saved_files(self):
         c, kit = self.fresh("c"), self.base / "kit"

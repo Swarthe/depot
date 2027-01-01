@@ -1,5 +1,6 @@
 """End-to-end tests of the everyday commands."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -45,6 +46,9 @@ class Rules(Case):
         self.assertIn(f"document/{ODD}", remote)
         big = self.a.write(".cache/huge/blob")
         os.truncate(big, 60 * 10**6)
+        out = self.a("status", "--skipped", "--json", "-n")
+        found, = json.loads(out)["skipped"]
+        self.assertEqual((found["path"], found["new"]), (".cache", True))
         out = self.a("status", "--skipped")
         self.assertIn("60.0 MB  NEW .cache\n", out)
         self.assertNotIn("document", out)
@@ -93,6 +97,18 @@ class Deletes(Case):
         self.assertEqual(old.read_text(), "one")
         now = self.a.home / "document/letter.txt"
         self.assertEqual(now.read_text(), "two!")
+        now.unlink()
+        self.backup()
+        # A deleted file, from the first question to the version.
+        hint = "depot restic find -i '*letter.txt*'"
+        self.assertIn(hint, self.a("find", "letter.txt"))
+        self.assertIn(hint, self.a("pull", "document/letter.txt", code=1))
+        self.assertIn("earlier day", self.a("pull", "--at", day,
+                                            "document/letter.txt", code=1))
+        self.assertIn(day, self.a("restic", "find", "-i", "*letter.txt*"))
+        self.a("pull", "document", "--to", "old", code=2)
+        self.a("pull", "--delete", "--at", day, code=2)
+        self.a("pull", "--at", day + "T12:00", code=1)
 
 
 class Offload(Case):
@@ -103,6 +119,19 @@ class Offload(Case):
         self.assertTrue(self.a.has("video/project/raw.mov"))
         self.a("offload", "video/project", "--yes")
         self.assertFalse(self.a.has("video/project"))
+        # The latest backup still has it, but it is not wanted back here.
+        self.assertIn("~/video/project (2 of 2 files only remote)",
+                      self.a("status"))
+        for args in (["pull"], ["pull", "--delete", "--yes"]):
+            self.assertIn("still remote only: ~/video/project\n",
+                          self.a(*args))
+            self.assertFalse(self.a.has("video/project"))
+        self.assertIn("2 files to fetch",
+                      self.a("pull", "--with-offloaded", "-n"))
+        self.a("pull", "video/project")
+        self.assertTrue(self.a.has("video/project/cut/final.mov"))
+        self.assertIn("(also here)", self.a("status"))
+        self.a("offload", "video/project", "--yes")
         self.backup()
         self.a.approved("tidy")
         self.assertIn("video/project", self.a("status"))
@@ -192,6 +221,7 @@ class Agents(Case):
 
     def test_guide_needs_no_settings(self):
         shutil.rmtree(self.a.home / ".config")
+        self.assertIn("search names", self.a(code=2))
         self.assertTrue(self.a("guide").startswith("Start with"))
         self.assertIn("LUKS", self.a("guide", "new-laptop"))
         self.assertIn("new-laptop", self.a("guide", "../README", code=1))
@@ -240,8 +270,11 @@ class Session(Case):
         self.assertIn("unlocked",
                       self.a("unlock", "--headless", env=env))
         program("pinentry-gtk", "echo 'OK hi'; echo 'D wrong%25'\n")
-        self.assertIn("wrong password",
-                      self.a("unlock", "--headless", env=env, code=1))
+        self.assertIn("wrong passphrase; nothing",
+                      self.a("unlock", "--headless", env=env, code=4))
+        out = self.a("refresh", env={"RESTIC_PASSWORD": "wrong"}, code=4)
+        self.assertIn("wrong passphrase; run 'depot unlock'", out)
+        self.assertNotIn("{", out)
         program("pinentry-gtk", "echo 'ERR 83886179 cancelled'\n")
         self.assertIn("cancelled",
                       self.a("unlock", "--headless", env=env, code=4))
@@ -257,6 +290,14 @@ class Session(Case):
         self.assertIn("letter", self.a("find", "letter"))
         none = {"RESTIC_PASSWORD": ""}
         self.assertIn("terminal", self.a("unlock", code=4, env=none))
+        self.a.program("restic", "exec sleep 30\n")
+        code = ("import sys; from depot import cli, restic\n"
+                "restic.NOTICE, restic.PATIENCE = 0.2, 1\n"
+                "sys.exit(cli.main(['pull']))")
+        out = subprocess.run([sys.executable, "-c", code], env=self.a.env,
+                             capture_output=True, text=True, timeout=20)
+        self.assertEqual(out.returncode, 1)
+        self.assertRegex(out.stderr, "(?s)no answer yet.*no answer from")
 
     def test_messages(self):
         code = ("from depot import ui; import sys\n"
@@ -281,6 +322,17 @@ class Session(Case):
         self.assertGreater(len(text.splitlines()), 3)
         self.assertIn("    depot pull " + "x" * 90, text)
         self.assertNotIn("\x1b", shown(NO_COLOR="1"))
+
+        for answer, code in (("yes", 0), ("no", 1)):
+            ours, theirs = os.openpty()
+            os.write(ours, answer.encode() + b"\n")
+            out = subprocess.run(
+                [sys.executable, "-c",
+                 "from depot import ui; ui.confirm('Go on?', False)"],
+                stdin=theirs, capture_output=True, env=self.a.env)
+            self.assertEqual(out.returncode, code)
+            os.close(theirs)
+            os.close(ours)
 
     def test_keyring(self):
         code = ("from depot import session as s; s.NAME='depot-test';"

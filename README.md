@@ -30,11 +30,13 @@ file for up to 12 months. Use `offload` to free space.
 Every command takes `-n`/`--dry-run`. Limits are defaults, not rules: `--force`,
 `--everything` and named items override them, after a warning.
 
-`pull` downloads into `~/.local/share/depot/incoming` and moves files into place
-only when all have arrived and match. After a cut, repeat it to continue. Local
-files that it replaces or removes go to `~/.local/share/depot/trash`, which is
-never emptied; `depot status` shows its size. It never touches this laptop's own
-`config.toml` and `credentials`, unless you name the file.
+A plain `pull` leaves offloaded folders where they are, unless you name them or
+add `--with-offloaded`. It downloads into `~/.local/share/depot/incoming` and
+moves files into place only when all have arrived and match. After a cut, repeat
+it to continue. Local files that it replaces or removes go to
+`~/.local/share/depot/trash`, which is never emptied; `depot status` shows its
+size. It never touches this laptop's own `config.toml` and `credentials`, unless
+you name the file.
 
 ## Install
 
@@ -151,8 +153,8 @@ Exit codes:
 | 0 | done |
 | 1 | failed |
 | 2 | wrong usage |
-| 3 | backed up, but some files were unreadable |
-| 4 | locked, or the user did not approve |
+| 3 | backed up, but without some files that could not be read |
+| 4 | locked, wrong passphrase, or the user did not approve |
 | 5 | needs confirmation: show the output, repeat with `--yes` if agreed |
 
 ## System changes

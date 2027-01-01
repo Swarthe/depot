@@ -7,8 +7,9 @@ files that make room go to trash.
 
 import os
 import re
+import shlex
 import shutil
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from depot import config, index, local, ui
@@ -41,7 +42,8 @@ def outermost(paths):
 def ask_aside(paths, verb, yes):
     ui.show([f"{verb}  {p}" for p in paths])
     if paths:
-        ui.confirm(f"Move {len(paths)} local items to depot's trash?", yes)
+        ui.confirm(f"Move {ui.count(len(paths), 'local item')} to depot's "
+                   "trash?", yes)
 
 
 def layers_of(restic, src, rel, with_offloaded):
@@ -60,18 +62,46 @@ def layers_of(restic, src, rel, with_offloaded):
     return sorted(layers, key=lambda x: x[0].time), left
 
 
+def remote_only(src, rel):
+    """Offloaded parts of rel that the latest backup still holds, because they
+    were offloaded after it or kept from it. They are not wanted back here."""
+    return [root for s in src.offloads for root in s.roots
+            if src.home and s.time >= src.home.time
+            and root != rel and within(root, rel)]
+
+
+def show_left(restic, src, rel, wanted):
+    """Name the offloaded parts of rel that are neither here nor fetched."""
+    left = {root for s in src.offloads for root in s.roots
+            if root != rel and within(root, rel)
+            and any(e.type != "dir" and within(p, root) and p not in wanted
+                    and local.look(p) is None
+                    for p, e in index.listing(restic, s).items())}
+    for root in sorted(left):
+        ui.say(f"still remote only: ~/{root}")
+
+
+def deleted_hint(name):
+    return ("for a deleted file, list the days that have it, then pull one:\n"
+            f"    depot restic find -i {shlex.quote(f'*{escape(name)[1:]}*')}\n"
+            "    depot pull PATH --at YYYY-MM-DD")
+
+
 def pull(restic, rel, with_offloaded=False, yes=False):
     """Fetch what is missing, and newer versions, without deleting."""
     src = index.refresh(restic)
     layers, left = layers_of(restic, src, rel, with_offloaded)
     if not layers:
-        raise DepotError(f"~/{rel} is not in the backup" +
+        raise DepotError(f"~/{rel} is not in the latest backup" +
                          ("; parts are offloaded, add --with-offloaded"
-                          if left else ""))
+                          if left else
+                          "\n" + deleted_hint(rel.rpartition("/")[2])))
+    avoid = [] if with_offloaded else remote_only(src, rel)
     wanted = {}
     for snap, root in layers:
         wanted |= {p: (snap, e) for p, e in index.listing(restic, snap).items()
-                   if within(p, root) and (p not in OWN or p == rel)}
+                   if within(p, root) and (p not in OWN or p == rel)
+                   and not any(within(p, x) for x in avoid)}
     missing, older, kept = [], [], 0
     for path, (_, e) in wanted.items():
         st = local.look(path)
@@ -86,13 +116,13 @@ def pull(restic, rel, with_offloaded=False, yes=False):
     files = [e for _, e in chosen.values() if e.type != "dir"]
     volume = sum(e.size for e in files)
     need_space(volume)
-    ui.say(f"{len(files)} files to fetch ({ui.size(volume)}), "
-           f"{len(older)} of them replace local ones")
+    ui.say(f"{ui.count(len(files))} to fetch ({ui.size(volume)}), "
+           f"{len(older)} to replace local ones")
     if kept:
-        ui.say(f"{kept} local files are newer than the backup and stay as they "
-               "are; 'pull --delete' replaces them too")
-    for _, root in left:
-        ui.say(f"still remote only: ~/{root}")
+        ui.say(f"{ui.count(kept, 'local file')} newer than the backup, kept; "
+               "to replace too:\n    depot pull --delete "
+               + shlex.quote(str(HOME / rel)))
+    show_left(restic, src, rel, wanted)
     older = outermost(older)
     ask_aside(older, "replace", yes)
     if ui.dry("nothing was fetched or moved"):
@@ -104,7 +134,7 @@ def pull(restic, rel, with_offloaded=False, yes=False):
         config.write_state(ask=True)
 
 
-def pull_exact(restic, rel, yes=False):
+def pull_exact(restic, rel, with_offloaded=False, yes=False):
     """Make a path match the latest backup, deletions included."""
     src = index.refresh(restic)
     if not src.home:
@@ -113,6 +143,9 @@ def pull_exact(restic, rel, yes=False):
                if within(p, rel) and (p not in OWN or p == rel)}
     if not entries:
         raise DepotError(f"~/{rel} is not in the latest backup")
+    avoid = [] if with_offloaded else remote_only(src, rel)
+    entries = {p: e for p, e in entries.items()
+               if not any(within(p, x) for x in avoid)}
     here = (restic.would_include(rel, src.home)
             if os.path.lexists(HOME / rel) else set())
     offloaded = src.offloaded()
@@ -131,22 +164,28 @@ def pull_exact(restic, rel, yes=False):
     files = [e for _, e in chosen.values() if e.type != "dir"]
     volume = sum(e.size for e in files)
     need_space(volume)
-    ui.say(f"{len(files)} files to fetch ({ui.size(volume)}), {len(replace)} "
-           f"of them replace local ones; {len(extra)} local files to remove")
+    ui.say(f"{ui.count(len(files))} to fetch ({ui.size(volume)}), "
+           f"{len(replace)} to replace local ones; "
+           f"{ui.count(len(extra), 'local file')} to remove")
     ui.show([f"remove    {p}" for p in sorted(extra)])
+    show_left(restic, src, rel, entries)
     aside = outermost({*replace, *extra})
     ask_aside(aside, "to trash", yes)
     if ui.dry("nothing was fetched or moved"):
         return
     deliver(restic, chosen, HOME, aside)
-    if not rel:
-        config.write_state(base=src.home.key, ask=False)
+    if rel:
+        ui.say(f"~/{rel} matches the latest backup")
+        return
+    config.write_state(base=src.home.key, ask=False)
+    ui.say("this laptop matches the latest backup and is now the master")
 
 
 def pull_dated(restic, rel, day, target):
     """Restore an old version next to the current files."""
     try:
-        end = datetime.fromisoformat(day).astimezone() + timedelta(days=1)
+        end = datetime.combine(date.fromisoformat(day) + timedelta(days=1),
+                               time()).astimezone()
     except ValueError:
         raise DepotError(f"'{day}' is not a date like 2027-01-31") from None
     snaps = [s for s in restic.snapshots("home") if s.time < end]
@@ -156,7 +195,9 @@ def pull_dated(restic, rel, day, target):
     entries = {p: e for p, e in index.listing(restic, snap).items()
                if within(p, rel)}
     if not entries:
-        raise DepotError(f"~/{rel} is not in the backup of {snap.time:%F}")
+        raise DepotError(f"~/{rel} is not in the backup of {snap.time:%F}, the "
+                         "last one up to that day; try an earlier day\n"
+                         + deleted_hint(rel.rpartition("/")[2]))
     target = (Path(target).absolute() if target
               else HOME / "restored" / f"{snap.time:%F}")
     chosen = {p: (snap, e) for p, e in entries.items()

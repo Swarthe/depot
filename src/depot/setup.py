@@ -10,7 +10,7 @@ from pathlib import Path
 
 from depot import config, consent, host, index, session, ui, vault
 from depot.config import CACHE, CONFIG, HOME, ROOT, STATE, DepotError
-from depot.restic import HOST, WRONG, Restic, own_folder
+from depot.restic import HOST, PATIENCE, WRONG, Restic, own_folder
 
 NO_BACKUP = 10      # exit code of restic
 OLDEST = (0, 17)
@@ -188,7 +188,7 @@ def ask_keys(address, key_id):
 def probe(cfg, keys):
     """Whether there is a repository. No passphrase is needed for that."""
     out = Restic(cfg, "only a probe", keys).run(
-        "cat", "config", ok=(0, NO_BACKUP, WRONG), timeout=60)
+        "cat", "config", ok=(0, NO_BACKUP, WRONG), timeout=PATIENCE)
     return out.returncode != NO_BACKUP
 
 

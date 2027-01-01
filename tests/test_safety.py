@@ -61,7 +61,7 @@ exit $code
         b("pull", "video/project/raw.mov")
         for args in (("-n",), ("--yes",)):
             out = b("offload", "video/project", *args)
-            self.assertIn("note: 1 more", out)
+            self.assertIn("also has 1 file ", out)
             self.assertIn("offload --remote", out)
         self.assertIn("warnings:          none", b("status"))
         b("offload", "--remote", "video/project")
@@ -251,7 +251,31 @@ esac
         job.wait()
         job.stdin.close()
         self.assertTrue(any((self.repo / "locks").iterdir()))
-        self.a.approved("tidy")
+        self.assertNotIn("another depot", self.a.approved("tidy"))
+
+    def test_waits_for_another_command(self):
+        self.backup()
+        other = subprocess.Popen(
+            [REAL, "-r", self.repo, "backup", "--stdin"], env=self.a.env,
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        for _ in range(100):
+            if any((self.repo / "locks").iterdir()):
+                break
+            time.sleep(0.1)
+        job = subprocess.Popen(
+            [sys.executable, "-m", "depot", "check"], env=self.a.env,
+            cwd=self.a.home, text=True, stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE)
+        for line in job.stderr:     # restic says that it is locked first
+            if "waiting up to 2 minutes" in line:
+                break
+        else:
+            self.fail("no message")
+        other.stdin.write(b"x")
+        other.stdin.close()
+        other.wait()
+        job.communicate(timeout=60)
+        self.assertEqual(job.returncode, 0)
 
 
 class Deletions(Case):
@@ -266,7 +290,7 @@ class Deletions(Case):
         b("backup", "--yes")
         b.write("document/new.txt")
         (b.home / "document/letter.txt").unlink()
-        self.assertIn("1 files", b("backup"))
+        self.assertIn("1 file ", b("backup"))
 
     def test_release_counts_from_today(self):
         self.a("offload", "video/project", "--yes")
@@ -274,7 +298,7 @@ class Deletions(Case):
         self.a("release", "video/project", code=4)
         out = self.a.approved("release", "video/project")
         self.assertIn("2 files", out)
-        self.assertIn("no copy", self.a.windows.read_text())
+        self.assertIn("without a copy", self.a.windows.read_text())
         tags = json.loads(subprocess.check_output(
             [REAL, "-r", self.repo, "snapshots", "--json"],
             env=env))[0]["tags"]
@@ -305,7 +329,7 @@ class Deletions(Case):
         self.assertNotIn("not on this laptop", " ".join(
             self.a("release", "video/project", "-n").split()))
         self.a.write("video/project/raw.mov", "b" * 5000)
-        self.assertIn("1 files", self.a("release", "video/project", "-n"))
+        self.assertIn("1 file ", self.a("release", "video/project", "-n"))
 
     def test_new_files_in_an_offloaded_folder(self):
         self.a("offload", "video/project", "--yes")
@@ -326,7 +350,7 @@ class Names(Case):
         with open(raw, "wb") as f:
             f.write(b"kept")
         self.backup()
-        self.assertNotIn("have gone", self.backup())
+        self.assertNotIn("gone since", self.backup())
         self.a("offload", "video/project", "--yes")
         self.assertFalse(os.path.exists(raw))
         self.a("pull", "video/project")
@@ -415,7 +439,7 @@ class Approval(Case):
             "backup", "tidy", "offload document")
         self.assertIn("== tidy", out)
         self.assertEqual(len(self.windows()), 1)
-        for text in ("1. pull video/project", "2 files have no copy",
+        for text in ("1. pull video/project", "2 files without a copy",
                      "delete backup history", "5. offload document"):
             self.assertIn(text, self.windows()[0])
         self.assertTrue(self.a.has("video/project/raw.mov"))

@@ -44,12 +44,14 @@ def backup(restic, yes=False):
                                    f"laptop={me}", name="home folder")
     if ui.dry("nothing was uploaded"):
         return complete
-    config.write_state(base=snap.key, last_backup=time.time(), ask=False)
+    config.write_state(base=snap.key, last_backup=time.time(), ask=False,
+                       incomplete=not complete)
     src = index.refresh(restic)
     if before:
         report_growth(before, index.listing(restic, src.home))
     if not complete:
-        ui.say("warning: some files could not be read, see above")
+        ui.say("warning: the files named above could not be read and are not "
+               "in this backup")
     days = restic.cfg["remind_days"]
     ui.say("backed up" + (f"; the next one is due in {days} days" if days
                           else ""))
@@ -97,15 +99,16 @@ def check_deletions(restic, before, src, ask, yes):
     files = sum(n for n, _ in lost.values())
     volume = sum(b for _, b in lost.values())
     ranked = sorted(lost.items(), key=lambda kv: -kv[1][1])
-    ui.say(f"{files} files ({ui.size(volume)}) have gone since the last "
-           "backup and will be recorded as deleted:")
-    ui.show([f"{ui.size(b):>10}  {n:>7} files  {top}"
+    ui.say(f"{ui.count(files)} ({ui.size(volume)}) gone since the last "
+           "backup, to be recorded as deleted:")
+    ui.show([f"{ui.size(b):>10}  {ui.count(n):>13}  {top}"
              for top, (n, b) in ranked])
     if not ask and files <= 200 and volume <= 10**9:
         return
     ui.say("To keep a path remotely for good, cancel and run "
            "'depot offload --remote PATH'.")
-    ui.confirm(f"Record {files} files ({ui.size(volume)}) as deleted?", yes)
+    ui.confirm(f"Record {ui.count(files)} ({ui.size(volume)}) as deleted?",
+               yes)
     ui.dry("these would be recorded as deleted")
 
 
@@ -163,7 +166,7 @@ def offload(restic, rel, yes=False, everything=False, drop_skipped=False,
     files = [e for e in entries.values()
              if e.type != "dir" and within(e.path, rel)]
     total = ui.size(sum(e.size for e in files))
-    ui.say(f"~/{rel}: {len(files)} files, {total}, verified in the backup")
+    ui.say(f"~/{rel}: {ui.count(len(files))}, {total}, verified in the backup")
     ui.confirm(CLEAR.format(rel), yes)
     restic.retag(snap, "--remove", "pending", "--add", "offload")
     # Out of reach first, so that nothing can be added while it is checked.
@@ -193,10 +196,9 @@ def note_absent(restic, rel):
               if e.type != "dir" and within(p, rel) and p not in kept
               and local.look(p) is None]
     if absent:
-        ui.say(f"note: {len(absent)} more files "
-               f"({ui.size(sum(e.size for e in absent))}) of ~/{rel} are in "
-               "the latest backup but not on this laptop, and this does not "
-               "keep them for good:")
+        ui.say(f"note: the latest backup also has {ui.count(len(absent))} "
+               f"({ui.size(sum(e.size for e in absent))}) of ~/{rel} that this "
+               "laptop lacks. This does not keep them for good:")
         ui.show([e.path for e in absent])
         ui.say("to keep them too, first run:\n    depot offload --remote "
                f"{shlex.quote(str(HOME / rel))}")
@@ -250,15 +252,16 @@ def release(restic, rel):
     alone = [e for p, e in entries.items()
              if (st := local.look(p)) is None or not local.matches(e, st)]
     if alone:
-        ui.say(f"warning: {len(alone)} files "
-               f"({ui.size(sum(e.size for e in alone))}) of ~/{rel} are not "
-               "on this laptop in this version. They vanish from 'find' and "
-               "'pull' at once, and are deleted for good a year from now by "
-               "'depot tidy'. To keep them, first run:\n"
+        ui.say(f"warning: this laptop lacks {ui.count(len(alone))} "
+               f"({ui.size(sum(e.size for e in alone))}) of ~/{rel}, or has "
+               "another version. What it lacks vanishes from 'find' and 'pull' "
+               "at once, and is deleted for good a year from now by 'depot "
+               "tidy'. To keep it, first run:\n"
                f"    depot pull {shlex.quote(str(HOME / rel))}")
     consent.approve(f"stop keeping ~/{rel} remotely, so that it is deleted "
-                    "a year from now", [f"{len(alone)} files have no copy "
-                                        "on this laptop"] if alone else [])
+                    "a year from now", [f"{ui.count(len(alone))} without "
+                                        "a copy on this laptop"]
+                    if alone else [])
     if ui.dry(f"~/{rel} would no longer be kept for good"):
         return
     for s in snaps:
@@ -270,6 +273,7 @@ def release(restic, rel):
             args += ["--add", f"released,on={date.today()}"]
         restic.retag(s, *args)
     index.refresh(restic)
+    ui.say(f"~/{rel} is no longer kept for good")
 
 
 def master(restic, yes=False):
@@ -294,8 +298,8 @@ def tidy(restic):
     consent.approve("delete backup history for good, except "
                     f"{cfg['keep_daily']} daily, {cfg['keep_weekly']} weekly "
                     f"and {cfg['keep_monthly']} monthly backups",
-                    [f"also {len(done)} backups of folders released over a "
-                     "year ago"] if done else [])
+                    [f"also {ui.count(len(done), 'backup')} of folders "
+                     "released over a year ago"] if done else [])
     # A released copy inside a whole backup follows its retention from now.
     for s in done:
         if "home" in s.tags:

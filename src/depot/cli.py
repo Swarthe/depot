@@ -8,8 +8,8 @@ from datetime import date
 
 from depot import (apply, batch, config, consent, fetch, host, index, local,
                    ops, plan, session, setup, system, ui, vault)
-from depot.config import HOME, DepotError, Options
-from depot.restic import HARMLESS, WRONG, Restic
+from depot.config import HOME, DepotError, Locked, Options, Usage
+from depot.restic import HARMLESS, PATIENCE, WRONG, Restic
 
 
 def connect():
@@ -45,7 +45,8 @@ def cmd_unlock(args):
     word = session.saved() if cfg["sudo"] else None
     if not word or not fits(cfg, word):
         word = ui.secret("Backup passphrase")
-        Restic(cfg, word).run("cat", "config")
+        if not fits(cfg, word):
+            raise Locked("wrong passphrase; nothing was changed")
     session.store(word, hours, cfg["sudo"])
     if cfg["sudo"]:
         ui.say("only root can read the passphrase now; your login password "
@@ -58,8 +59,8 @@ def cmd_unlock(args):
 
 
 def fits(cfg, word):
-    return not Restic(cfg, word).run("cat", "config",
-                                     ok=(0, WRONG)).returncode
+    return not Restic(cfg, word).run("cat", "config", ok=(0, WRONG),
+                                     timeout=PATIENCE).returncode
 
 
 def cmd_lock(args):
@@ -86,17 +87,22 @@ def cmd_release(args):
 
 
 def cmd_pull(args):
+    if args.to and not args.at:
+        raise Usage("--to needs --at")
+    if args.at and args.delete:
+        raise Usage("--delete cannot be combined with --at")
     restic, rel = connect(), local.relative(args.path or HOME)
     if args.at:
         fetch.pull_dated(restic, rel, args.at, args.to)
     elif args.delete:
-        fetch.pull_exact(restic, rel, args.yes)
+        fetch.pull_exact(restic, rel, args.with_offloaded, args.yes)
     else:
         fetch.pull(restic, rel, args.with_offloaded, args.yes)
 
 
 def cmd_refresh(args):
     index.refresh(connect())
+    ui.say("index updated")
 
 
 def entries():
@@ -131,7 +137,8 @@ def emit(found, known, args):
         where = f"{r['where']:<7}"
         if r["where"] != "local":
             where = ui.paint(where, ui.YELLOW if mark else ui.CYAN)
-        name = ui.paint(r["path"] + mark, ui.BOLD) if mark else r["path"]
+        name = f"~/{r['path']}{mark}"
+        name = ui.paint(name, ui.BOLD) if mark else name
         print(f"{where}{amount:>10}  {r['modified']}  {name}")
 
 
@@ -142,8 +149,13 @@ def cmd_find(args):
         return all(w in path.lower() for w in words)
 
     known = entries()
-    hits = {p: known[p] for p in sorted(filter(hit, known))
+    matching = sorted(filter(hit, known))
+    hits = {p: known[p] for p in matching
             if not (args.remote and local.look(p))}
+    if not hits:
+        ui.say("everything that matches is on this laptop" if matching else
+               "nothing in the latest backup or in offloaded folders; "
+               + fetch.deleted_hint(args.words[0]), stream=sys.stderr)
     # A folder that is listed stands for everything in it.
     found = [e for p, e in hits.items()
              if args.all or p.rpartition("/")[0] not in hits]
@@ -173,7 +185,11 @@ def cmd_ls(args):
 def key_warning(cfg):
     if not cfg["key_expires"]:
         return None
-    days = (date.fromisoformat(str(cfg["key_expires"])) - date.today()).days
+    try:
+        last = date.fromisoformat(str(cfg["key_expires"]))
+    except ValueError:
+        return "key_expires is not a date like 2027-12-31"
+    days = (last - date.today()).days
     if days > 30:
         return None
     return (f"storage key expires in {days} days" if days >= 0
@@ -210,11 +226,20 @@ def cmd_status(args):
         info["warnings"].append("the passphrase is still in a plain file; "
                                 "'depot unlock' puts it behind your login "
                                 "password")
+    if state.get("incomplete"):
+        info["warnings"].append("the last backup left out files that it could "
+                                "not read; 'depot backup' lists them")
+    left_out = (skipped(src, state) if args.skipped and src and src.home
+                else None)
     if args.json:
+        if args.skipped:
+            info["skipped"] = left_out
         print(json.dumps(info, ensure_ascii=False))
         return
-    info["offloaded"] = [f"{x['path']} ({x['missing']} of {x['files']} "
-                         "files not here)" for x in info["offloaded"]]
+    info["offloaded"] = [
+        f"~/{x['path']} (" + (f"{x['missing']} of {ui.count(x['files'])} only "
+                              "remote)" if x["missing"] else "also here)")
+        for x in info["offloaded"]]
     for key, value in info.items():
         if not isinstance(value, list):
             value = [value if isinstance(value, float) else
@@ -225,11 +250,13 @@ def cmd_status(args):
         label = ui.paint(f"{key.replace('_', ' ') + ':':<19}", ui.BOLD)
         # One item per line, below each other.
         print(label + f"\n{'':19}".join(map(str, value or ["none"])))
-    if args.skipped and src and src.home:
-        show_skipped(src, state)
+    if left_out is not None:
+        ui.say("largest items not in the latest backup:")
+        ui.show([f"{ui.size(x['size']):>10}  {'NEW ' if x['new'] else ''}"
+                 f"{x['path']}" for x in left_out] or ["none over 50 MB"], 40)
 
 
-def show_skipped(src, state):
+def skipped(src, state):
     """Largest local folders that the latest backup does not contain."""
     held = index.listing(None, src.home)
     absent, _ = local.compare("", held)
@@ -237,11 +264,9 @@ def show_skipped(src, state):
                    reverse=True)
     known = set(state.get("skipped", []))
     big = [(b, p) for b, p in sizes if b > 50 * 10**6]
-    ui.say("largest items not in the latest backup:")
-    ui.show([f"{ui.size(b):>10}  {'' if p in known else 'NEW '}{p}"
-             for b, p in big] or ["none over 50 MB"], 40)
     if not Options.dry_run:
         config.write_state(skipped=[p for _, p in big])
+    return [{"path": p, "size": b, "new": p not in known} for b, p in big]
 
 
 def cmd_master(args):
@@ -352,7 +377,7 @@ def parser():
         epilog="AI agents: run 'depot guide' first. Exit codes: 0 done, "
                "1 failed, 2 wrong usage, 3 some files unreadable, 4 locked "
                "or not approved, 5 needs --yes")
-    sub = p.add_subparsers(dest="command", required=True)
+    sub = p.add_subparsers(dest="command", metavar="COMMAND")
 
     def add(name, func, text, *flags):
         s = sub.add_parser(name, help=text, description=text)
@@ -365,6 +390,7 @@ def parser():
             s.add_argument(flag, action="store_true", help=about)
         return s
 
+    place = "from the current folder, or ~/..."
     yes = ("--yes", "confirm without asking")
     as_json = ("--json", "machine-readable output")
     s = add("init", cmd_init, "connect to a backup, or create one; installs "
@@ -387,26 +413,28 @@ def parser():
     s = add("pull", cmd_pull, "fetch a path from the backup", yes,
             ("--delete", "match the latest backup exactly"),
             ("--with-offloaded", "also fetch offloaded folders below it"))
-    s.add_argument("path", nargs="?")
-    s.add_argument("--at", metavar="YYYY-MM-DD", help="version of this day")
+    s.add_argument("path", nargs="?", help=f"{place}; default: all of home")
+    s.add_argument("--at", metavar="YYYY-MM-DD", help="version in the last "
+                   "backup up to this day, put into ~/restored")
     s.add_argument("--to", metavar="DIR", help="target folder for --at")
     s = add("offload", cmd_offload, "clear a path but keep it remotely", yes,
             ("--everything", "upload files the rules would skip too"),
             ("--drop-skipped", "delete skipped files without a copy"),
             ("--remote", "keep a path that is only in the latest backup"),
             ("--force", "allow settings folders and depot itself"))
-    s.add_argument("path")
+    s.add_argument("path", help=place)
     s = add("release", cmd_release, "stop keeping an offloaded path")
-    s.add_argument("path")
+    s.add_argument("path", help=place)
     s = add("find", cmd_find, "search names, offline too", as_json,
             ("--remote", "only what is not on this laptop"),
             ("--all", "also list what is inside matching folders"))
     s.add_argument("words", nargs="+")
     s.add_argument("--limit", type=int, default=100)
     s = add("ls", cmd_ls, "list a folder as backed up", as_json)
-    s.add_argument("path", nargs="?")
+    s.add_argument("path", nargs="?", help=place)
     s.add_argument("--limit", type=int, default=200)
-    add("status", cmd_status, "show backup state", as_json,
+    add("status", cmd_status, "show backup state as last seen; 'depot "
+        "refresh' updates it", as_json,
         ("--skipped", "also list large items not backed up"))
     add("refresh", cmd_refresh, "update the local index")
     add("master", cmd_master, "make this laptop the master", yes)
@@ -437,6 +465,9 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    if not args.command:
+        parser().print_help()
+        return Usage.code
     # File names need not be valid UTF-8.
     sys.stdout.reconfigure(errors="backslashreplace")
     sys.stderr.reconfigure(errors="backslashreplace")

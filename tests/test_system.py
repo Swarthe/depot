@@ -197,6 +197,8 @@ echo "$*" >> {log}
     def test_plan_choices(self):
         log, opt = self.other_laptop()
         self.assertIn("dry run", self.a("system", "apply", "-n"))
+        self.assertIn("nothing to do for /etc/typo:",
+                      self.a("system", "apply", "/etc/typo", "-n"))
         plan = json.loads(self.a("system", "diff", "--json").strip())
         self.assertEqual(plan["repos"], ["multilib"])
         named = self.a("system", "diff", "/etc/pam.d/*", "groups")
@@ -298,5 +300,8 @@ esac
         text = conf.read_text()
         conf.write_text(text + 'key_expires = "2000-01-01"\n')
         self.assertIn("has expired", self.a("status"))
+        conf.write_text(text + 'key_expires = "soon"\n')
+        self.assertIn("is not a date", self.a("status"))
+        self.assertIn("is not a date", self.a("due"))
         conf.write_text(text + 'key_expires = "2999-01-01"\n')
         self.assertNotIn("expire", self.a("status"))
