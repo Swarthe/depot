@@ -203,12 +203,17 @@ def pull_dated(restic, rel, day, target):
 
 def pull_old(restic, rel, target):
     """Restore a path as in the last backup that has it."""
+    restore(restic, rel, last_with(restic, rel), target)
+
+
+def last_with(restic, rel):
+    """The last backup that has a path."""
     found = [s for s, e in index.every(restic, escape(rel)) if e.path == rel]
     if not found:
         raise DepotError(f"~/{rel} is in no backup; to search by name:\n"
                          "    depot find --old "
                          + shlex.quote(rel.rpartition("/")[2]))
-    restore(restic, rel, found[-1], target)
+    return found[-1]
 
 
 def restore(restic, rel, snap, target):

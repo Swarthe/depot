@@ -30,11 +30,14 @@ HARMLESS = ("cat", "check", "diff", "dump", "find", "help", "list", "ls",
 READ_ONLY = ("cat", "check", "find", "ls", "restore", "snapshots")
 
 
-def rule_args():
+def rule_files():
     """What to skip: depot's rules and the user's own."""
     files = [RULES / "exclude.txt", CONFIG / "exclude.txt"]
-    return [x for f in files if f.exists()
-            for x in ("--exclude-file", str(f))] + [
+    return [f for f in files if f.exists()]
+
+
+def rule_args():
+    return [x for f in rule_files() for x in ("--exclude-file", str(f))] + [
         "--exclude-caches", "--exclude-if-present", ".nobackup"]
 
 
@@ -68,6 +71,12 @@ def own_folder(address):
     if ":" in address or not Path(address).is_relative_to(HOME):
         return None
     return Path(address)
+
+
+def skipped_folders(cfg):
+    """Folders that the settings skip, besides the rules."""
+    own = own_folder(cfg["repository"])
+    return config.names_only(cfg) + ([own] if own else [])
 
 
 @dataclass
@@ -294,11 +303,8 @@ class Restic:
         return snap, out.returncode == 0
 
     def rules(self):
-        folders = config.names_only(self.cfg)
-        if own := own_folder(self.cfg["repository"]):
-            folders.append(own)
         return rule_args() + [
-            x for f in folders
+            x for f in skipped_folders(self.cfg)
             for x in ("--exclude", escape(str(f).strip("/")))]
 
     def would_include(self, rel, like=None):

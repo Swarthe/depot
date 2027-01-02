@@ -26,7 +26,8 @@ another laptop, then phone backup over adb into a repository of its own.
 - `src/depot/cli.py`: options and short commands. `browse.py`: find, ls, status,
   due. `ops.py`: backup, offload, release, tidy. `fetch.py`: every kind of pull.
   `batch.py`: several commands, one approval.
-  `restic.py`: restic calls and snapshot tags. `index.py`: cached listings.
+  `restic.py`: restic calls and snapshot tags. `rules.py`: tells offline what
+  the exclusion rules skip, for `status --skipped`. `index.py`: cached listings.
   `local.py`: local checks and deletion. `session.py`: passphrase, saved, in
   root's file (`vault.py`) or in the kernel keyring. `progress.py`: progress
   line. `system.py`: record of changes to stock Arch, and copies of `extra`

@@ -13,7 +13,7 @@ such as on a console, they run that command themselves.
     depot backup
     depot status --skipped
 
-The last command lists large items that are not in the backup. Go through them,
+The last command lists large items that the rules skip. Go through them,
 and through these, which the rules leave out whatever their size: messages of
 Signal and Telegram, container volumes, and folders with a `.nobackup` file.
 Signing in again does not bring back Signal's history: move it with Signal's own

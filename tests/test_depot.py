@@ -21,7 +21,8 @@ class Rules(Case):
                 ".local/share/pass/data.pass", ".config/fish/config.fish",
                 ".local/share/fish/fish_history",
                 ".claude/projects/p/s.jsonl", ".codex/sessions/2027/r.jsonl",
-                ".mozilla/firefox/x/cookies.sqlite"]
+                ".mozilla/firefox/x/cookies.sqlite", "x/deep/f.d",
+                "f.txt2", "odd 1/f", "r/keep.raw", "ab/f", "sub/a-b/f"]
         skip = ["code/app/node_modules/m/i.js", "code/app/.venv/bin/python",
                 ".cache/big", ".local/share/llama.cpp/m.gguf",
                 ".minecraft/assets/a", ".codex/auth.json",
@@ -29,15 +30,30 @@ class Rules(Case):
                 "data/huge.bin", "iso [1]/arch.iso", ".keras/m.h5",
                 "code/rust/target/debug/bin",
                 "code/trade/data/t.csv",
-                ".config/app/GPUCache/data_0"]
+                ".config/app/GPUCache/data_0", "x/deep/f.a",
+                "y/x/1/2/deep/f.c", "f.tat2", "odd [1]/f", "r/other.raw",
+                "a-b/sub/f"]
         for path in keep + skip:
             self.a.write(path)
         self.a.write("data/.nobackup", "")
         conf = self.a.home / ".config/depot/config.toml"
         conf.write_text(conf.read_text() + 'names_only = ["iso [1]"]\n')
-        self.a.write(".config/depot/exclude.txt", "$HOME/code/trade/data\n")
+        self.a.write(".config/depot/exclude.txt", "$HOME/code/trade/data\n"
+                     "x/**/deep/*.[a-c]\n*.t[^x]t2\nodd \\[1\\]\n"
+                     "*.raw\n!keep.raw\n$HOME/a?b\n")
         self.a.write("code/rust/target/CACHEDIR.TAG",
                      "Signature: 8a477f597d28d172789f06886806bc55")
+        says = subprocess.run(
+            [sys.executable, "-c",
+             "import sys\nfrom depot import config, rules\n"
+             "f = rules.reader(config.load())\n"
+             "for p in sys.argv[1:]:\n"
+             "    parts = p.split('/')\n"
+             "    print(any(f('/'.join(parts[:i + 1]))"
+             " for i in range(len(parts))))", *keep, *skip],
+            env=self.a.env, stdout=subprocess.PIPE, text=True, check=True)
+        self.assertEqual(says.stdout.split(),
+                         ["False"] * len(keep) + ["True"] * len(skip))
         self.backup()
         remote = self.a.remote()
         self.assertEqual([p for p in keep if p not in remote], [])
@@ -48,11 +64,19 @@ class Rules(Case):
         os.truncate(big, 60 * 10**6)
         out = self.a("status", "--skipped", "--json", "-n")
         found, = json.loads(out)["skipped"]
-        self.assertEqual((found["path"], found["new"]), (".cache", True))
+        self.assertEqual((found["path"], found["first_listed"]),
+                         (".cache", True))
         out = self.a("status", "--skipped")
-        self.assertIn("60.0 MB  NEW .cache\n", out)
+        self.assertIn("60.0 MB  .cache  (not listed before)\n", out)
         self.assertNotIn("document", out)
-        self.assertNotIn("NEW", self.a("status", "--skipped"))
+        self.assertNotIn("new since", out)
+        for name in ("archive.tar", "node_modules/blob"):
+            os.truncate(self.a.write(f"document/new/{name}"), 70 * 10**6)
+        out = self.a("status", "--skipped")
+        self.assertNotIn("(not listed before)", out.split(".cache")[1])
+        new, skipped = out.split("never backed up")
+        self.assertIn("70.0 MB  document/new\n", new)
+        self.assertIn("70.0 MB  document/new/node_modules", skipped)
 
 
 class Deletes(Case):

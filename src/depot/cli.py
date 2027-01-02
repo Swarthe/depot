@@ -241,8 +241,8 @@ def parser():
             "remotely for good", yes,
             ("--everything", "upload files the rules would skip too"),
             ("--drop-skipped", "delete skipped files without a copy"),
-            ("--remote", "keep a path that is not on this laptop but in the "
-             "latest backup; nothing is uploaded or deleted"),
+            ("--remote", "keep a path that is not on this laptop but in a "
+             "backup; nothing is uploaded or deleted"),
             ("--force", "allow settings folders and depot itself"))
     s.add_argument("path", help=place)
     s = add("find", browse.find, "search names, offline too", as_json,
@@ -256,7 +256,8 @@ def parser():
     s.add_argument("--limit", type=int, default=200)
     add("status", browse.status, "show the last backup, offloaded folders and "
         "warnings", as_json,
-        ("--skipped", "also list large items not backed up"))
+        ("--skipped", "also list large items that the rules skip or "
+         "that are new"))
 
     group("Occasional")
     s = add("release", cmd_release, "stop keeping an offloaded path")

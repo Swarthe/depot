@@ -137,3 +137,37 @@ exec {REAL} "$@"
                     [sys.executable, "-c", code.format(10**12, free, command)],
                     env=self.a.env, cwd=self.a.home, text=True)
                 self.assertEqual("only 149.0 GB (14%) free" in out, warns, out)
+
+
+class GoneFiles(Case):
+    def test_many_are_reported_without_a_question(self):
+        for i in range(210):
+            self.a.write(f"image/trip/{i}.jpg")
+            self.a.write(f"image/home/{i}.jpg", "x" * 30)
+        self.backup()
+        shutil.rmtree(self.a.home / "image/trip")
+        out = self.backup()
+        self.assertIn("210 files", out)
+        self.assertIn("depot offload --remote PATH", out)
+        args = ("offload", "--remote", "image/trip")
+        self.assertIn("would be kept", self.a(*args, "-n"))
+        self.assertIn("now kept", self.a(*args))
+        self.assertIn("already offloaded", self.a(*args))
+        self.assertIn("in no backup", self.a("offload", "--remote", "nope",
+                                             code=1))
+        self.a.approved("tidy")
+        self.a("pull", "image/trip")
+        self.assertTrue(self.a.has("image/trip/7.jpg"))
+        self.a.approved("release", "image/trip")
+        shutil.rmtree(self.a.home / "image/trip")
+        self.assertIn("now kept", self.a(*args))
+        tags = subprocess.check_output([REAL, "-r", self.repo, "snapshots"],
+                                       env=self.a.env, text=True)
+        self.assertNotIn("released", tags)
+
+    def test_most_of_the_backup_gone(self):
+        self.backup()
+        shutil.rmtree(self.a.home / "video")
+        out = self.a("backup", code=5)
+        self.assertIn("over half of the backup", out)
+        self.a("backup", "--yes")

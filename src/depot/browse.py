@@ -5,9 +5,11 @@ import sys
 import time
 from datetime import date
 
-from depot import config, fetch, index, local, session, ui
+from depot import config, fetch, index, local, rules, session, ui
 from depot.config import HOME, DepotError, Options, Usage
 from depot.restic import Restic, escape
+
+LARGE = 50 * 10**6
 
 
 def row(e):
@@ -154,20 +156,20 @@ def status(args):
     def remote(src):
         """The part that depends on the list of backups."""
         if not src.home:
-            return {}, None
+            return {}, None, []
         return ({"master": state.get("base") == src.home.key,
                  "latest_backup": f"{src.home.time:%F %H:%M}",
                  "latest_from": src.home.machine,
                  "offloaded": index.offloaded(src)},
-                skipped(src, state) if args.skipped else None)
+                *(left_out(src, state) if args.skipped else (None, [])))
 
     try:
-        known, left_out = index.latest(remote)
+        known, skipped, waiting = index.latest(remote)
     except DepotError as e:
-        known, left_out = {}, None
+        known, skipped, waiting = {}, None, []
         warnings.append(str(e))
-    if left_out is not None and not Options.dry_run:
-        config.write_state(skipped=[x["path"] for x in left_out])
+    if skipped is not None and not Options.dry_run:
+        config.write_state(skipped=[x["path"] for x in skipped])
     warnings += [f"{ui.size(b)} in {p}, delete it when not needed"
                  for p, b in local.leftovers().items()]
     for rel, aside in local.interrupted():
@@ -191,14 +193,18 @@ def status(args):
             "warnings": [x for x in warnings if x]}
     if args.json:
         if args.skipped:
-            info["skipped"] = left_out
+            info |= {"skipped": skipped, "not_backed_up_yet": waiting}
         print(json.dumps(info, ensure_ascii=False))
         return
     show(info)
-    if left_out is not None:
-        ui.say("largest items not in the latest backup:")
-        ui.show([f"{ui.size(x['size']):>10}  {'NEW ' if x['new'] else ''}"
-                 f"{x['path']}" for x in left_out] or ["none over 50 MB"], 40)
+    if waiting:
+        ui.say("new since the latest backup, so the next one takes them:")
+        ui.show([f"{ui.size(x['size']):>10}  {x['path']}" for x in waiting])
+    if skipped is not None:
+        ui.say("never backed up, because of the rules:")
+        ui.show([f"{ui.size(x['size']):>10}  {x['path']}"
+                 + ("  (not listed before)" if x["first_listed"] else "")
+                 for x in skipped] or ["none over 50 MB"], 40)
 
 
 def show(info):
@@ -218,15 +224,28 @@ def show(info):
         print(label + f"\n{'':19}".join(map(str, value or ["none"])))
 
 
-def skipped(src, state):
-    """Largest local folders that the latest backup does not contain."""
-    held = index.listing(None, src.home)
-    absent, _ = local.compare("", held)
-    sizes = sorted(((local.tree_size(HOME / p), p) for p in absent),
-                   reverse=True)
+def left_out(src, state):
+    """Large local items that the latest backup lacks: first what the rules
+    skip, then what is only newer than that backup."""
+    absent, _ = local.compare("", index.listing(None, src.home))
+    skips, skipped, waiting = rules.reader(config.load()), [], []
+    for top in absent:
+        size, items = 0, local.walk(top)
+        try:
+            path, st = next(items)
+            while True:
+                if skip := skips(path):
+                    skipped.append((local.tree_size(HOME / path), path))
+                elif local.kind(st) != "dir":
+                    size += st.st_size
+                path, st = items.send(skip)
+        except StopIteration:
+            waiting.append((size, top))
     known = set(state.get("skipped", []))
-    return [{"path": p, "size": b, "new": p not in known}
-            for b, p in sizes if b > 50 * 10**6]
+    return ([{"path": p, "size": b, "first_listed": p not in known}
+             for b, p in sorted(skipped, reverse=True) if b > LARGE],
+            [{"path": p, "size": b}
+             for b, p in sorted(waiting, reverse=True) if b > LARGE])
 
 
 def due(args):

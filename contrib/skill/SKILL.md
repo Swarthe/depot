@@ -21,9 +21,9 @@ the shell does not find `depot`, use `~/.local/bin/depot`. If
 | Old version | `depot pull PATH --at YYYY-MM-DD`, lands in `~/restored` |
 | Deleted file | `depot find --old WORD...`, then `depot pull PATH --old`, lands in `~/restored` |
 | Save everything | `depot backup --headless`: a window may ask for the login password, to save root-only system files; the user can cancel it and the backup goes on |
-| What is not backed up | `depot status --skipped`: items over 50 MB; the rules are in depot's `rules/exclude.txt` and `~/.config/depot/exclude.txt` |
+| What is not backed up | `depot status --skipped`: what the rules skip, and apart from that what is only new, so the next backup takes it. It lists items over 50 MB, but no rule goes by size; the rules are in depot's `rules/exclude.txt` and `~/.config/depot/exclude.txt` |
 | Free space | `depot offload PATH`, never `rm`; `backup` and `pull` then leave it alone |
-| Keep what is only online | `depot offload --remote PATH`, for a path that is not on this laptop but in the latest backup; uploads and deletes nothing |
+| Keep what is only online | `depot offload --remote PATH`, for a path that is not on this laptop but in a backup, deleted ones included; uploads and deletes nothing |
 | Match the other laptop | `depot pull --delete` |
 | Direct restic | `depot restic ARG...`, only if nothing above fits |
 | System settings | `depot system diff`, then `depot system apply --headless` |
@@ -60,6 +60,9 @@ the login password if programs have to be installed. Say so before you run it.
 - Exit code 5 means that the last step was not done and the user has to agree to
   what was printed. Repeat with `--yes` only if they do. If they already agreed
   to the preview, add `--yes` at once.
+- `backup` lists what is gone since the last one. If it is a lot, tell the user:
+  older backups have it for a limited time. It stops with exit code 5, before
+  any upload, only if over half is gone or this laptop never fetched everything.
 - Exit code 3 means that the backup was made, but without the files named in its
   warnings. Tell the user which.
 - Exit code 4 with "locked" or "wrong passphrase": repeat the command with

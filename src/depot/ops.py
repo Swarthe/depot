@@ -103,12 +103,24 @@ def check_deletions(restic, before, src, ask, yes):
         return
     files = sum(n for n, _ in lost.values())
     volume = sum(b for _, b in lost.values())
+    sizes = [e.size for e in before.values() if e.type != "dir"]
     ranked = sorted(lost.items(), key=lambda kv: -kv[1][1])
     ui.say(f"{ui.count(files)} ({ui.size(volume)}) gone since the last "
            "backup, to be recorded as deleted:")
     ui.show([f"{ui.size(b):>10}  {ui.count(n):>13}  {top}"
              for top, (n, b) in ranked])
-    if not ask and files <= 200 and volume <= 10**9:
+    if ask:
+        ui.say("This laptop has not taken over the whole backup, so these may "
+               "be files that were never fetched.")
+    elif 2 * files > len(sizes) or 2 * volume > sum(sizes):
+        ui.say("That is over half of the backup. Is a disk or folder missing?")
+    else:
+        if files > 200 or volume > 10**9:
+            ui.say("Older backups still have them, for up to "
+                   f"{restic.cfg['keep_monthly']} months. To get one back, or "
+                   "to keep it remotely for good:\n"
+                   "    depot pull PATH --old\n"
+                   "    depot offload --remote PATH")
         return
     ui.say("To keep one of these remotely for good, cancel and run "
            "'depot offload --remote PATH'.")
@@ -264,15 +276,23 @@ def preview_offload(restic, rel, everything, drop_skipped, yes):
 
 
 def offload_remote(restic, rel):
-    """Keep a path from the latest backup although it is not here."""
+    """Keep a path that is not here, as in the last backup that has it."""
     src = index.refresh(restic)
-    if not src.home or rel not in index.listing(restic, src.home):
-        raise DepotError(f"~/{rel} is not in the latest backup")
-    if ui.dry(f"~/{rel} would be kept remotely for good"):
+    snap = src.home
+    if not snap or rel not in index.listing(restic, snap):
+        snap = fetch.last_with(restic, rel)
+        if "offload" in snap.tags and any(within(rel, r) for r in snap.roots):
+            ui.say(f"~/{rel} is already offloaded; nothing to do")
+            return
+    version = f"~/{rel}, as of {snap.time:%F %H:%M},"
+    if ui.dry(f"{version} would be kept remotely for good"):
         return
-    restic.retag(src.home, "--add", f"offload,{root_tag(rel)}")
+    # Without the marks of an earlier release, which would delete it in time.
+    old = [t for t in snap.tags if t == "released" or t.startswith("on=")]
+    restic.retag(snap, "--add", f"offload,{root_tag(rel)}",
+                 *(x for t in old for x in ("--remove", t)))
     index.refresh(restic)
-    ui.say(f"~/{rel} is now kept remotely for good")
+    ui.say(f"{version} is now kept remotely for good")
 
 
 def release(restic, rel):

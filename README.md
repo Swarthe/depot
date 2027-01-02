@@ -5,7 +5,8 @@ Encrypted remote copy of the home folder, with one master laptop at a time.
     depot backup              save everything, deletions included; also
                               deletes old history once a month
     depot status              last backup, offloaded folders
-    depot status --skipped    large items that are not backed up
+    depot status --skipped    large items that the rules skip, and new ones
+                              that the next backup takes
     depot find WORD...        search names, also offline and locked
     depot guide               instructions for AI agents
     depot ls [PATH]           list a folder as backed up
@@ -29,6 +30,10 @@ Plain `rm` followed by `backup` deletes remotely as well; history keeps the
 file for up to 12 months. Use `offload` to free space. `backup` and `status`
 warn when less than 15% of the disk with your home folder is free.
 
+`backup` lists what is gone since the last one and goes on. It asks first, or
+stops with exit code 5 if it cannot, only if over half of the backup is gone or
+if this laptop has not fetched everything. Nothing is uploaded until you agree.
+
 `find`, `ls` and `status` check for a newer backup first. Without an answer
 within 4 seconds, or if that would take a password, they say so and use the list
 that is saved here, and do not try the network again for 5 minutes.
@@ -43,9 +48,10 @@ keep at least that much, since a program could have changed them. For less, run
 Every command takes `-n`/`--dry-run`. Limits are defaults, not rules: `--force`,
 `--everything` and named items override them, after a warning.
 
-`offload --remote` is for what is in the latest backup but not on this laptop:
-it keeps the online copy for good, and uploads and deletes nothing. Offloaded
-folders stay remote without further questions.
+`offload --remote` is for what is in a backup but not on this laptop, deleted
+files included: it keeps the online copy for good, as in the last backup that
+has it, and uploads and deletes nothing. Offloaded folders stay remote without
+further questions.
 
 A plain `pull` leaves offloaded folders where they are, unless you name them or
 add `--with-offloaded`. It downloads into `~/.local/share/depot/incoming` and
